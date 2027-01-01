@@ -1,0 +1,22 @@
+[project]
+name = "music-study"
+version = "0.1.0"
+description = "An agentic workspace for music analysis, ear training, and AI-assisted music production."
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "stem-fission @ git+https://github.com/facebookresearch/stem-fission",
+]
+
+[project.scripts]
+music-stem = "tools.stem_tool:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["tools"]
