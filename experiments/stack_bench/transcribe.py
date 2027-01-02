@@ -10,7 +10,7 @@ from basic_pitch import ICASSP_2022_MODEL_PATH
 from basic_pitch.inference import Model, predict
 
 def notes(model, f, s, e, out):
-    x, sr = sf.read(f, start=int(s * 44100), frames=int((e - s) * 44100), dtype="float32")
+    x, sr = sf.read(f, start=int(s * 44100), frames=int((e - s) * 44100), dtype="float32", always_2d=True)
     with tempfile.NamedTemporaryFile(suffix=".wav") as t:
         sf.write(t.name, x, sr); _, midi, ev = predict(t.name, model, minimum_note_length=80, onset_threshold=0.5, frame_threshold=0.3)
     out.mkdir(parents=True, exist_ok=True); tag = f"{Path(f).parent.name}_{Path(f).stem}"; midi.write(str(out / f"{tag}.mid"))

@@ -7,7 +7,10 @@ Recommended stack:
 
 1. `run_separator.py bsrofo_sw BS-Roformer-SW.ckpt <song>`: 6 stems, about 0.5x real time on an M2 Pro 16 GB.
 2. `run_separator.py sw_drumsep MDX23C-DrumSep-aufr33-jarredou.ckpt <song> --input-stem bsrofo_sw/drums`: about 0.23x.
-3. `pan_split.py` on the SW guitar stem: left / centre / right.
+3. `run_guitars.py <song> --write`: one track per guitar, CPU only, about 30 to 85 s a song while another model is running.
+   It splits only sections where two guitars are clearly apart. Unclear sections stay whole in `guitar_rest`, and wide
+   distorted sections go whole to `guitar_3`, which may hold several guitars. Songs without clear pairs keep one track.
+   Two guitars at the same position can't be split, and a third one hidden in a split section leaks into both tracks.
 4. On demand, `run_deformer.py s --input-stem bsrofo_sw/other <song>`: strings / wind. 2.8x to 6x, silent windows are skipped.
 
 | Script | Does |
@@ -16,6 +19,7 @@ Recommended stack:
 | `deformer_lowmem.py` | makes DeFormer fit in 16 GB (chunked attention, slot-by-slot decode, fp16) |
 | `run_fission.sh`, `run_sam.py` | the other candidates |
 | `activity.py`, `tagger_judge.py`, `agreement.py` | proxy measurements: level and residual, AST tags, SI-SDR between stacks |
+| `guitar_split.py` | guitar positions, the two-guitar test, the split itself, distorted sections |
 | `transcribe.py` | Basic Pitch MIDI and note statistics |
 | `make_listen.py` | builds `data/_bench/listen` for A/B listening |
 
