@@ -90,3 +90,9 @@ def test_excerpt_stands_in_until_the_whole_song_is_written(tmp_path, monkeypatch
     assert library._bench_song("dashi").stems[0].info["ranges"][0][0] == 65
     whole.write_bytes(data)
     assert library._bench_song("dashi").stems[0].info["ranges"][0][0] == 0
+
+
+def test_blends():
+    good = [[260, 290, ["guitar_2", "guitar_3?"]]]
+    assert library._blends(good) == [[260.0, 290.0, ["guitar_2", "guitar_3?"]]]
+    assert library._blends([[5, 1, ["guitar_2"]], [1, 2, "guitar_2"], [1, 2, [3]], None, [1]]) == [] and library._blends(None) == []

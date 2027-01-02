@@ -29,7 +29,7 @@ const stem = id => S.song.stems.find(s => s.id === id);
 const visible = s => S.showSilent || !s.silent;
 // How many guitars a row holds: "1 guitar" when sure, "2+ guitars" for at least two, "up to 3+ guitars" when it varies.
 const guitars = n => `${n} guitar${n === "1" ? "" : "s"}`;
-const COUNT_HELP = "1+ guitars means at least one, so there may be more. 2+ is only used where two stereo positions play different notes.";
+const COUNT_HELP = "1+ guitars means at least one, so there may be more. 2+ is only used where two stereo positions play different notes. A dashed line means the guitar isn't separated there, and plays or may play inside the blended row.";
 function howMany(s) {
   const all = (s.counts ?? []).map(c => c[2]), top = Math.max(...all.map(n => parseInt(n)));
   if (!all.length) return "";
@@ -302,6 +302,26 @@ function drawRuler() {
   }
   r.replaceChildren(...kids, edges.a, edges.b);
 }
+// What is written above a waveform, by section: who is in a blend, otherwise how many guitars there are.
+// A guitar's own row says where it plays (or may play) inside a blend, so a silent stretch doesn't look like a rest.
+const without = (rows, cuts) => cuts.reduce((left, [c, d]) => left.flatMap(([a, b, ...x]) => [[a, Math.min(b, c), ...x], [Math.max(a, d), b, ...x]].filter(([p, q]) => q - p > 0.01)), rows);
+function captions(s) {
+  const folder = s.id.slice(0, s.id.lastIndexOf("/") + 1), near = S.song.stems.filter(x => x !== s && x.id.startsWith(folder) && x.blends);
+  const called = w => { const k = w.replace("?", ""), x = S.song.stems.find(y => y.id === folder + k); return (x ? nameOf(x) : k) + (w.endsWith("?") ? "?" : ""); };
+  const out = (s.blends ?? []).map(([a, b, who]) => ({ a, b, text: [who.map(called).join(" + "), `${who.length} guitars`] }));
+  for (const [a, b, n] of without(s.counts ?? [], s.blends ?? [])) out.push({ a, b, text: [guitars(n), n] });
+  if (!s.blends || s.part === "guitar_rest") return out;
+  for (const x of near) {
+    const own = [...(s.counts ?? []), ...(s.blends ?? [])], where = nameOf(x);
+    for (const [a, b, who] of x.blends) { const w = who.find(k => k.replace("?", "") === s.part); if (w) for (const [p, q] of without([[a, b]], own)) out.push({ a: p, b: q, ghost: true, text: w.endsWith("?") ? [`maybe in ${where}`, "in blend?"] : [`in ${where}`, "in blend"] }); }
+    if (x.part === "guitar_rest") for (const [a, b] of without(x.counts ?? [], [...x.blends, ...own])) out.push({ a, b, ghost: true, text: [`maybe in ${where}`, "in blend?"] });
+  }
+  return out.sort((p, q) => p.a - q.a).reduce((all, c) => {   // join stretches that say the same thing
+    const last = all.at(-1);
+    if (last?.ghost && c.ghost && last.text[0] === c.text[0] && c.a - last.b < 0.1) last.b = c.b; else all.push(c);
+    return all;
+  }, []);
+}
 const merged = new Map();
 function peaksOf(stems) {   // a folded group shows the loudest of its tracks at each moment
   const all = stems.map(s => peaks.get(s.id)).filter(Boolean);
@@ -324,7 +344,7 @@ function draw() {
     const g = c.getContext("2d"), p = peaksOf(l.stems); g.clearRect(0, 0, w, h);
     if (!p) continue;
     const on = l.on, n = p.length / 2, per = (S.view1 - S.view0) / w * 100;
-    const top0 = l.counts?.length ? 13 * dpr : 0, half = (h - top0) / 2, mid = top0 + half;   // room for the guitar counts
+    const notes = l.stems.length === 1 ? captions(l.stems[0]) : [], top0 = notes.length ? 13 * dpr : 0, half = (h - top0) / 2, mid = top0 + half;   // room for the captions
     for (const [k, alpha] of [[0, 0.32], [1, 1]]) {   // light: peaks, solid: average loudness
       g.globalAlpha = on ? alpha : alpha * 0.55; g.fillStyle = on ? colour(l.key) : "#b4bfc8"; g.beginPath();
       for (let x = 0; x < w; x++) {
@@ -336,11 +356,13 @@ function draw() {
       g.fill();
     }
     g.globalAlpha = on ? 1 : 0.6; g.fillStyle = "#1b2433"; g.font = `600 ${11 * dpr}px "Avenir Next", "PingFang SC", sans-serif`; g.textBaseline = "top";
-    for (const [a, b, n] of l.counts ?? []) {   // the count stays readable while its section is partly off screen
+    for (const { a, b, text, ghost } of notes) {   // the text stays readable while its section is partly off screen
       const x0 = Math.max(0, (a - S.view0) / (S.view1 - S.view0) * w), x1 = Math.min(w, (b - S.view0) / (S.view1 - S.view0) * w);
-      const text = [guitars(n), n].find(t => g.measureText(t).width + 8 * dpr < x1 - x0);
-      if (!text) continue;
-      g.fillRect(x0, dpr, dpr, 11 * dpr); g.fillText(text, x0 + 4 * dpr, 1.5 * dpr);
+      const fits = text.find(t => g.measureText(t).width + 8 * dpr < x1 - x0);
+      if (x1 <= x0) continue;
+      if (ghost) { g.save(); g.globalAlpha *= 0.65; g.strokeStyle = on ? colour(l.key) : "#8b98a4"; g.lineWidth = 1.5 * dpr; g.setLineDash([4 * dpr, 4 * dpr]); g.beginPath(); g.moveTo(x0 + 2 * dpr, mid); g.lineTo(x1 - 2 * dpr, mid); g.stroke(); }
+      if (fits) { g.fillRect(x0, dpr, dpr, 11 * dpr); g.fillText(fits, x0 + 4 * dpr, 1.5 * dpr); }
+      if (ghost) g.restore();
     }
   }
 }

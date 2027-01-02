@@ -9,6 +9,8 @@ per row, e.g. {"guitar_1": "clean, mostly on the left"}, "about" for how the spl
 and "labels" to rename rows, e.g. {"labels": {"guitar_rest": "Other guitars (blended)"}}.
 "counts" says how many guitars a row holds, "1" when sure and "2+" for "at least 2", for the whole row or by section
 in seconds: {"counts": {"guitar_1": "1", "guitar_rest": [[85, 106, "2+"], [121, 145.4, "3+"]]}}. Without that folder a song has one guitar row.
+"blends" says who plays inside a row that holds several guitars, by section. Add "?" to a guitar that is only probably there:
+{"blends": {"guitar_rest": [[260, 290, ["guitar_2", "guitar_3?"]]]}}. Their own rows then point to the blend in that stretch.
 Nothing here writes to those folders. Derived data goes to data/_player/.
 """
 import json
@@ -186,6 +188,20 @@ def _counts(value, length):
     return sorted(out)
 
 
+def _blends(value):
+    """[[start, end, ["guitar_2", "guitar_3?"]], ...] from guitars.json, leaving out anything malformed."""
+    out = []
+    for row in value if isinstance(value, list) else []:
+        try:
+            a, b, who = float(row[0]), float(row[1]), row[2]
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+        who = [w for w in who if isinstance(w, str) and re.fullmatch(r"guitar_\w+\??", w)] if isinstance(who, list) else []
+        if a < b and who:
+            out.append([a, b, who])
+    return sorted(out)
+
+
 def _bench_song(key):
     title, artist, moments = BENCH_SONGS[key]
     d = BENCH / key
@@ -214,6 +230,7 @@ def _bench_song(key):
         notes = {}
     labels = notes["labels"] if isinstance(notes.get("labels"), dict) else {}
     counts = notes["counts"] if isinstance(notes.get("counts"), dict) else {}
+    blends = notes["blends"] if isinstance(notes.get("blends"), dict) else {}
     stems = []
     for (run, part), files in found.items():
         stack, parent, how = RUNS[run]
@@ -222,6 +239,7 @@ def _bench_song(key):
             extra["detail"] = str(notes.get(part, ""))
             named = str(labels.get(part, ""))
             extra["counts"] = _counts(counts.get(part), mix.info["frames"] / mix.info["sr"])
+            extra["blends"] = _blends(blends.get(part))
         elif (run, part) == ("bsrofo_sw", "guitar") and not any(r == "sw_guitars" for r, _ in found):
             extra["counts"] = _counts("1+", mix.info["frames"] / mix.info["sr"])  # nobody has looked for more yet
         label, family = PARTS.get(part, (part, "other"))
