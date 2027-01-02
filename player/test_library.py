@@ -21,3 +21,30 @@ def test_excerpts_sit_at_their_place_in_the_song(tmp_path):
     stem = library._stem("t", [(path, 2)], 1.0, frames=40000)
     got = np.frombuffer(library.pcm(stem, 15000, 10000), "int16").reshape(-1, 2)
     assert (got[:1000] == 0).all() and (got[1000:9000] == 16384).all() and (got[9000:] == 0).all()
+
+
+def test_half_written_guitars_do_not_break_the_song(tmp_path, monkeypatch):
+    monkeypatch.setattr(library, "BENCH", tmp_path)
+    song = tmp_path / "dashi"
+    (song / "sw_guitars").mkdir(parents=True)
+    tone = np.full((8000, 2), 0.1)
+    sf.write(song / "mix.flac", tone, 8000)
+    for n in (1, 2, 10):
+        sf.write(song / "sw_guitars" / f"guitar_{n}.flac", tone, 8000)
+    (song / "sw_guitars" / "guitar_3.flac").write_bytes(b"fLaC")
+    (song / "sw_guitars" / "guitars.json").write_text('{"guitar_1": ')
+    assert [s.info["label"] for s in library._bench_song("dashi").stems] == ["Guitar 1", "Guitar 2", "Guitar 10"]
+
+
+def test_truncated_audio_is_left_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(library, "BENCH", tmp_path)
+    monkeypatch.setattr(library, "DATA", tmp_path)
+    monkeypatch.setattr(library, "CACHE", tmp_path / "_player")
+    song = tmp_path / "dashi"
+    (song / "sw_guitars").mkdir(parents=True)
+    noise = np.random.default_rng(0).uniform(-0.5, 0.5, (80000, 2))
+    for name in ("mix", "sw_guitars/guitar_1", "sw_guitars/guitar_2"):
+        sf.write(song / f"{name}.flac", noise, 8000)
+    cut = song / "sw_guitars" / "guitar_2.flac"
+    cut.write_bytes(cut.read_bytes()[:100_000])
+    assert [s["label"] for s in library.describe(library._bench_song("dashi"))["stems"]] == ["Guitar 1"]

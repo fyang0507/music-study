@@ -96,7 +96,7 @@ class Handler(SimpleHTTPRequestHandler):
                     self.reply({"error": "unknown address"}, code=404)
         except (KeyError, ValueError) as e:
             self.reply({"error": f"bad request: {e!r}"}, code=400)
-        except OSError as e:  # includes soundfile errors, e.g. a stem that was deleted while the server runs
+        except (OSError, RuntimeError) as e:  # soundfile raises RuntimeErrors, e.g. for a stem deleted while the server runs
             self.reply({"error": str(e)}, code=500)
 
     def do_POST(self):

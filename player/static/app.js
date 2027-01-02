@@ -26,7 +26,7 @@ const engine = new Engine(showTransport);
 // ---- which lanes, and what is audible ----
 const stem = id => S.song.stems.find(s => s.id === id);
 const visible = s => S.showSilent || !s.silent;
-const brief = s => [s.detail.split(";")[0], s.silent ? "almost silent" : ""].filter(Boolean).join(", ");
+const brief = s => [s.detail.split(/[.;]/)[0], s.silent ? "almost silent" : ""].filter(Boolean).join(", ");
 const leftover = s => s.label.includes("leftover");
 const inFocusView = () => S.view === "check" || S.view === "compare";
 
@@ -50,7 +50,7 @@ function buildLanes() {
   for (const s of mine.filter(s => !s.parent)) {
     const kids = mine.filter(k => k.parent === s.part);
     const open = kids.length && S.split.has(s.part);
-    out.push({ stem: s, name: s.label, sub: open && s.part === "guitar" ? "early split, mostly by stereo position" : open ? "" : brief(s), group: open, kids, splittable: kids.length > 0 });
+    out.push({ stem: s, name: s.label, sub: open && s.part === "guitar" ? S.song.guitar_split : open ? "" : brief(s), group: open, kids, splittable: kids.length > 0 });
     if (open) for (const k of kids) out.push({ stem: k, name: k.label, sub: brief(k), child: true, up: s.id });
   }
   return out;

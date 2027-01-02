@@ -5,7 +5,7 @@ Two layouts are understood:
   data/<track-slug>/stems/<stem>.wav     output of `music-stem`
 Separate guitarists go in data/_bench/<song>/sw_guitars/: guitar_1.flac, guitar_2.flac, ... plus an optional
 guitar_rest.flac for sound that belongs to no single guitar, and an optional guitars.json with a short description
-per row, e.g. {"guitar_1": "clean, mostly on the left"}. Without that folder a song has one guitar row.
+per row, e.g. {"guitar_1": "clean, mostly on the left"}, and "about" for how the split was made. Without that folder a song has one guitar row.
 Nothing here writes to those folders. Derived data goes to data/_player/.
 """
 import json
@@ -32,8 +32,7 @@ PARTS = {
     "hh": ("Hi-hat", "drums"), "ride": ("Ride", "drums"), "crash": ("Crash", "drums"),
     "bass": ("Bass", "bass"),
     "guitar": ("Guitar", "guitar"),
-    "L": ("Left side of the guitar track", "guitar"), "R": ("Right side of the guitar track", "guitar"),
-    "C": ("Middle of the guitar track", "guitar"), "guitar_rest": ("Leftover guitar sound", "guitar"),
+    "guitar_rest": ("Leftover guitar sound", "guitar"),
     "ac_guitar": ("Acoustic guitar", "guitar"), "acoustic_guitar": ("Acoustic guitar", "guitar"),
     "e_guitar": ("Electric guitar", "guitar"), "electric_guitar": ("Electric guitar", "guitar"),
     "lead_electric_guitar": ("Lead guitar", "guitar"), "rhythm_electric_guitar": ("Rhythm guitar", "guitar"),
@@ -49,9 +48,7 @@ ORDER = list(PARTS)
 RUNS = {
     "bsrofo_sw": ("rec", None, "BS-RoFormer SW"),
     "sw_drumsep": ("rec", "drums", "SW drums, then drumsep"),
-    "sw_guitars": ("rec", "guitar", "SW guitar, early split into players, mostly by stereo position"),
-    # A stereo side is not a guitarist, so this one is only offered under Compare versions.
-    "sw_guitar_pan": (None, None, "SW guitar, split by stereo position"),
+    "sw_guitars": ("rec", "guitar", "SW guitar, split by player"),
     "bsrofo_sw-other_deformer_s": ("rec", "other", "SW remainder, then DeFormer-S"),
     "bsrofo_sw-guitar_deformer_s": (None, None, "SW guitar, then DeFormer-S"),
     "htdemucs6s": ("htdemucs", None, "HTDemucs 6s"),
@@ -122,6 +119,14 @@ class Song:
     stems: list[Stem]
 
 
+def _readable(path):
+    """False for a file that is still being written, so one unfinished stem doesn't hide every song."""
+    try:
+        return sf.info(path).frames > 0
+    except sf.LibsndfileError:
+        return False
+
+
 def _stem(sid, files, gain, frames=None, **extra):
     """files: [(path, start second)]. frames: length of the song, when the files cover only parts of it."""
     infos = [sf.info(p) for p, _ in files]
@@ -159,9 +164,14 @@ def _bench_song(key):
         if m[2] and (start, int(m[3])) not in {(a, b) for a, b, _ in moments}:
             continue
         for f in (d / name).glob("*.flac"):
+            if not _readable(f):
+                continue
             found.setdefault((run, f.stem), []).append((f, start))
     notes = d / "sw_guitars" / "guitars.json"
-    notes = json.loads(notes.read_text()) if notes.exists() else {}
+    try:
+        notes = json.loads(notes.read_text())
+    except (OSError, ValueError):  # missing, or being written right now
+        notes = {}
     stems = []
     for (run, part), files in found.items():
         stack, parent, how = RUNS[run]
@@ -174,6 +184,7 @@ def _bench_song(key):
         # bench stems are stored 6 dB down, hence the gain of 2
         stems.append(_stem(f"{key}/{run}/{part}", sorted(files, key=lambda x: x[1]), 2.0, mix.info["frames"], **extra))
     meta = {"title": title, "artist": artist, "sections": [],
+            "guitar_split": str(notes.get("about", "early split, mostly by stereo position")),
             "moments": [{"start": a, "end": b, "label": t} for a, b, t in moments]}
     return Song(key, meta, mix, sorted(stems, key=_order))
 
@@ -197,7 +208,7 @@ def _track_song(d):
     how = " ".join(filter(None, [Path(sep.get("tool", "stem-fission")).name, sep.get("model")]))
     stems = [_stem(f"{d.name}/stems/{f.stem}", [(f, 0)], 1.0, stack="fission", how=how)
              for f in sorted((d / "stems").iterdir())
-             if f.suffix in (".wav", ".flac") and f.stem not in ("no_vocals", "rhythm_section")]
+             if f.suffix in (".wav", ".flac") and _readable(f) and f.stem not in ("no_vocals", "rhythm_section")]
     if not stems:
         return None
     mix, src = None, d / audio.get("file", "-")
@@ -259,9 +270,15 @@ def peaks(stem):
 
 def describe(song):
     """Full description of a song. The first call reads every stem to draw waveforms, so it takes a few seconds."""
+    def level(stem):
+        try:
+            return peaks(stem)[1]
+        except (OSError, sf.LibsndfileError):  # replaced or still being written: leave it out until the next reload
+            return None
+
     with ThreadPoolExecutor(6) as pool:
-        levels = list(pool.map(lambda s: peaks(s)[1], song.stems))
-    stems = [s.info | {"db": round(db, 1), "silent": db < (LEFTOVER_DB if "leftover" in s.info["label"] else SILENT_DB)} for s, db in zip(song.stems, levels)]
+        levels = list(pool.map(level, song.stems))
+    stems = [s.info | {"db": round(db, 1), "silent": db < (LEFTOVER_DB if "leftover" in s.info["label"] else SILENT_DB)} for s, db in zip(song.stems, levels) if db is not None]
     used = {s["stack"] for s in stems}
     first = (song.mix or song.stems[0]).info
     return {"id": song.id, **song.meta, "sr": first["sr"], "frames": first["frames"], "mix": song.mix and song.mix.info,
