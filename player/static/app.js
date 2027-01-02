@@ -15,7 +15,9 @@ function el(tag, props = {}, ...kids) {
 
 const S = {
   song: null, view: "parts", stack: null, families: ["guitar"], split: new Set(["guitar", "other"]), showSilent: false,
-  mute: new Set(), solo: new Set(), vol: {}, pick: null,      // pick: the one version playing in Compare
+  off: new Set(), vol: {},            // off: silenced parts
+  pick: null, pickOff: false,         // the one version playing in Compare, and whether it is silenced
+  moreVersions: false,
   original: false, loop: null, loopOn: false, zoomed: false, view0: 0, view1: 1, question: null,
 };
 let index, lanes = [], peaks = new Map(), opening = 0;
@@ -24,81 +26,122 @@ const engine = new Engine(showTransport);
 // ---- which lanes, and what is audible ----
 const stem = id => S.song.stems.find(s => s.id === id);
 const visible = s => S.showSilent || !s.silent;
-const quietest = s => [s.detail, s.silent ? "almost silent" : ""].filter(Boolean).join(", ");
+const brief = s => [s.detail.split(";")[0], s.silent ? "almost silent" : ""].filter(Boolean).join(", ");
+const leftover = s => s.label.includes("leftover");
+const inFocusView = () => S.view === "check" || S.view === "compare";
 
+// The view is "parts" (one separation, every part), "check" (the tracks a question is about, then the band)
+// or "compare" (versions of one instrument, then the band).
 function buildLanes() {
-  const out = [], all = S.song.stems;
-  if (S.view === "compare") {
-    const pool = all.filter(s => S.families.includes(s.family) && visible(s));
-    const labels = [...new Set([...(S.question?.labels ?? []).filter(x => pool.some(s => s.label === x)), ...pool.map(s => s.label)])];
-    for (const label of labels) {
-      out.push({ title: label });
-      for (const s of pool.filter(x => x.label === label)) out.push({ stem: s, name: s.how, sub: [s.detail, s.silent ? "almost silent" : coverage(s)].filter(Boolean).join(", ") });
-    }
-    return out;
+  if (S.view === "check") {
+    const tracks = S.question.tracks.map(stem);
+    return [{ title: "Listen to these" }, ...tracks.map(s => ({ stem: s, name: s.label, sub: brief(s) || s.how, focus: true })), ...bandLanes(new Set(tracks.map(s => s.family)))];
   }
-  const mine = all.filter(s => s.stack === S.stack && visible(s)), focus = S.question?.focus;
-  const tops = mine.filter(s => !s.parent).sort((a, b) => (b.part === focus) - (a.part === focus));   // what a check is about comes first
-  for (const s of tops) {
+  if (S.view === "compare") {
+    const shown = S.moreVersions ? versions() : versions().filter(worthHearing), list = shown.length ? shown : versions(), out = [];
+    for (const label of new Set(list.map(s => s.label))) {
+      out.push({ title: label });
+      for (const s of list.filter(x => x.label === label).sort((a, b) => (b.stack === "rec") - (a.stack === "rec")))
+        out.push({ stem: s, name: s.how, sub: [s.stack === "rec" ? "recommended" : "", s.silent ? "almost silent" : coverage(s)].filter(Boolean).join(", "), focus: true, version: true });
+    }
+    return [...out, ...bandLanes(new Set(S.families))];
+  }
+  const out = [], mine = S.song.stems.filter(s => s.stack === S.stack && visible(s));
+  for (const s of mine.filter(s => !s.parent)) {
     const kids = mine.filter(k => k.parent === s.part);
     const open = kids.length && S.split.has(s.part);
-    out.push({ stem: s, name: s.label, sub: open && s.part === "guitar" ? "early split, mostly by stereo position" : open ? "" : quietest(s), group: open, kids, splittable: kids.length > 0 });
-    if (open) for (const k of kids) out.push({ stem: k, name: k.label, sub: quietest(k), child: true, up: s.id });
+    out.push({ stem: s, name: s.label, sub: open && s.part === "guitar" ? "early split, mostly by stereo position" : open ? "" : brief(s), group: open, kids, splittable: kids.length > 0 });
+    if (open) for (const k of kids) out.push({ stem: k, name: k.label, sub: brief(k), child: true, up: s.id });
   }
   return out;
 }
+const versions = () => S.song.stems.filter(s => S.families.includes(s.family) && visible(s));
+// By default Compare lists our recommended tracks and whole-song alternatives to them. The rest are experiments.
+function worthHearing(s) {
+  if (s.stack === "rec") return !leftover(s);
+  return s.stack && coverage(s) === "whole song" && S.song.stems.some(r => r.stack === "rec" && r.label === s.label && !r.silent);
+}
+// Everyone else in the recommended separation, so a track can be heard in context.
+function bandLanes(families) {
+  const rec = S.song.stems.filter(s => s.stack === "rec" && !s.silent && !families.has(s.family));
+  const inside = rec.filter(s => s.parent === "other"), opened = ["strings", "winds", "keys"].some(f => families.has(f)) && S.song.stems.some(s => s.parent === "other");
+  const band = [...rec.filter(s => !s.parent && !(opened && s.part === "other")), ...(opened ? inside : [])];
+  return band.length ? [{ title: "Rest of the band" }, ...band.map(s => ({ stem: s, name: s.label, sub: "" }))] : [];
+}
 const coverage = s => s.ranges[0][1] - s.ranges[0][0] < S.song.frames / S.song.sr * 0.95 ? `only ${s.ranges.map(([a, b]) => `${clock(a)}–${clock(b)}`).join(", ")}` : "whole song";
 const players = () => lanes.filter(l => l.stem && !l.group);
-function audible(l) {
-  if (S.view === "compare") return S.pick === l.stem.id;
-  const on = set => set.has(l.stem.id) || (l.up && set.has(l.up));
-  return S.solo.size ? on(S.solo) : !on(S.mute);
-}
+const within = l => l.group ? lanes.filter(k => k.up === l.stem.id) : [l];
+const audible = l => l.version ? S.pick === l.stem.id && !S.pickOff : !S.off.has(l.stem.id);
+const sounding = l => within(l).some(audible);
+const alone = l => players().filter(audible).length === within(l).length && within(l).every(audible) && players().length > within(l).length;
 function gains() {
   if (S.original && S.song.mix) return { [S.song.mix.id]: 1 };
-  return Object.fromEntries(players().filter(audible).map(l => [l.stem.id, S.view === "compare" ? 1 : S.vol[l.stem.id] ?? 1]).filter(([, g]) => g > 0));
+  return Object.fromEntries(players().filter(audible).map(l => [l.stem.id, S.vol[l.stem.id] ?? 1]).filter(([, g]) => g > 0));
 }
 function refresh() {
   for (const l of lanes) if (l.node) {
-    const on = l.group ? lanes.some(k => k.up === l.stem.id && audible(k)) : audible(l);
+    const on = sounding(l), mute = l.node.querySelector("[data-m]");
     l.node.classList.toggle("off", !on || S.original);
-    l.node.classList.toggle("cue", !S.original && (S.view === "compare" ? on : S.solo.has(l.stem.id)));
-    l.node.querySelector("[data-m]")?.setAttribute("aria-pressed", S.mute.has(l.stem.id));
-    l.node.querySelector("[data-s]")?.setAttribute("aria-pressed", S.solo.has(l.stem.id));
-    l.node.querySelector(".pick").setAttribute("aria-pressed", S.view === "compare" ? on : S.solo.has(l.stem.id));
+    l.node.classList.toggle("cue", !S.original && on && (l.focus || alone(l)));
+    if (mute) { mute.setAttribute("aria-pressed", !on); mute.textContent = on ? "Mute" : "Muted"; }
+    l.node.querySelector("[data-s]")?.setAttribute("aria-pressed", alone(l));
+    l.node.querySelector(".pick").setAttribute("aria-pressed", on);
   }
   renderCorner();
   engine.setGains(gains());
   draw(); showTransport();
 }
 
-// Top left of the lanes: how many parts there are, or the way back when some are silenced.
+// Top left of the lanes: one-click mixes when a few tracks are in focus, otherwise a count or the way back.
 function renderCorner() {
-  const n = players().length;
-  if (S.view === "compare") $("#corner").textContent = `${n} versions, one plays at a time`;
-  else if (S.solo.size || S.mute.size) $("#corner").replaceChildren(el("button", { id: "all", textContent: "Play all parts", title: "Clear every solo and mute (Esc)", onclick: playAll }));
-  else $("#corner").textContent = `${n} parts, all playing`;
+  const all = players(), focus = all.filter(l => l.focus), band = all.filter(l => !l.focus);
+  if (inFocusView()) {
+    const f = S.view === "compare" ? !S.pickOff : focus.every(audible), none = S.view === "compare" ? S.pickOff : !focus.some(audible);
+    const bandOn = band.every(audible), bandOff = !band.some(audible), it = S.view === "compare" ? "this" : "these";
+    $("#corner").replaceChildren(!band.length ? "" : tabs([["solo", `Just ${it}`], ["with", "With band"], ["without", `Without ${it}`]],
+      k => !S.original && { solo: f && bandOff, with: f && bandOn, without: none && bandOn }[k], k => mix(k !== "without", k !== "solo"), "What to play"));
+  } else if (S.off.size) $("#corner").replaceChildren(el("button", { id: "all", textContent: "Play all parts", title: "Turn everything back on (Esc)", onclick: playAll }));
+  else $("#corner").textContent = `${all.length} parts, all playing`;
 }
 
 // ---- actions ----
-function playAll() { S.solo.clear(); S.mute.clear(); S.original = false; refresh(); }
-// Clicking a name means "let me hear just this"; clicking it again brings everything back.
-function hearOnly(id, keep = false) {
-  S.original = false;
-  if (S.view === "compare") S.pick = id;
-  else S.solo = !keep && S.solo.size === 1 && S.solo.has(id) ? new Set() : new Set([id]);
+function mix(focusOn, bandOn) {
+  S.original = false; S.pickOff = !focusOn;
+  S.off = new Set(players().filter(l => !l.version && !(l.focus ? focusOn : bandOn)).map(l => l.stem.id));
   refresh();
 }
-function flip(set, id) { S.original = false; set.has(id) ? set.delete(id) : set.add(id); refresh(); }
+const playAll = () => mix(true, true);
+// Solo: hear just this row. Doing it again brings everything back.
+function solo(l, again = true) {
+  if (again && alone(l) && !S.original) return playAll();
+  const keep = new Set(within(l).map(k => k.stem.id));
+  S.original = false; S.pickOff = true;
+  S.off = new Set(players().filter(k => !k.version && !keep.has(k.stem.id)).map(k => k.stem.id));
+  refresh();
+}
+function toggleMute(l) {
+  const on = sounding(l); S.original = false;
+  for (const k of within(l)) on ? S.off.add(k.stem.id) : S.off.delete(k.stem.id);
+  refresh();
+}
+function pickVersion(l) { S.original = false; S.pick = l.stem.id; S.pickOff = false; refresh(); }
+function toggleSplit(l) {   // a part that was silent stays silent when it is opened or merged
+  const on = sounding(l), part = l.stem.part;
+  S.split.has(part) ? S.split.delete(part) : S.split.add(part);
+  for (const x of [l.stem, ...l.kids]) on ? S.off.delete(x.id) : S.off.add(x.id);
+  render();
+}
+// Arrow keys. With tracks in focus they swap which one plays and leave the band alone.
 function step(d) {
-  // In Compare, skip versions that have no audio here, so the arrow keys never land on silence.
-  const t = engine.now() / S.song.sr;
-  const list = players().filter(l => S.view === "parts" || S.pick === l.stem.id || l.stem.ranges.some(([a, b]) => t >= a && t < b));
+  const t = engine.now() / S.song.sr, all = players(), cmp = S.view === "compare";
+  const list = all.filter(l => S.view === "parts" || l.focus && (S.pick === l.stem.id || l.stem.ranges.some(([a, b]) => t >= a && t < b)));   // never land on silence
   if (!list.length) return;
-  const now = S.view === "compare" ? S.pick : S.solo.size === 1 ? [...S.solo][0] : null;
-  const i = list.findIndex(l => l.stem.id === now);
+  const on = cmp ? list.filter(l => l.stem.id === S.pick) : list.filter(audible);
+  const i = on.length === 1 ? list.indexOf(on[0]) : -1;
   const to = list[i < 0 ? (d > 0 ? 0 : list.length - 1) : (i + d + list.length) % list.length];
-  hearOnly(to.stem.id, true);
+  if (cmp) pickVersion(to);
+  else if (S.view === "check") { S.original = false; for (const l of all) if (l.focus) l === to ? S.off.delete(l.stem.id) : S.off.add(l.stem.id); refresh(); }
+  else solo(to, false);
   to.node.scrollIntoView({ block: "nearest" });
 }
 function setLoop(a, b, on = true) {
@@ -142,17 +185,22 @@ function renderLibrary() {
 function tabs(items, isOn, pick, label) {
   return el("div", { className: "tabs", role: "group", aria: { label } }, ...items.map(([id, text]) => el("button", { textContent: text, aria: { pressed: isOn(id) }, onclick: () => pick(id) })));
 }
+function setViewKind(v) {
+  const changed = v !== S.view; S.view = v; S.question = null; S.original = false;
+  renderLibrary(); render();
+  if (changed) v === "compare" ? mix(true, false) : playAll();
+}
 function renderHead() {
   const s = S.song, fams = Object.keys(FAMILIES).filter(f => s.stems.some(x => x.family === f && visible(x)));
-  const views = s.stacks.length > 1 ? tabs([["parts", "Arrangement"], ["compare", "Compare versions"]], v => v === S.view, v => { S.view = v; S.question = null; S.original = false; renderLibrary(); render(); }, "View") : null;
+  const views = s.stacks.length > 1 ? tabs([["parts", "Arrangement"], ["compare", "Compare versions"]], v => v === S.view, setViewKind, "View") : null;
   const rows = [el("h1", {}, s.title, el("small", { textContent: s.artist }))];
-  if (S.question) rows.push(askBox(S.question));
-  if (S.view === "parts") {
+  if (S.view === "check") rows.push(askBox(S.question));
+  else if (S.view === "parts") {
     rows.push(el("div", { className: "row" }, views, s.stacks.length > 1 ? tabs(s.stacks.map(k => [k.id, k.label]), k => k === S.stack, pickStack, "Separated with") : null));
     if (s.stacks.length > 1) rows.push(el("p", { className: "note", textContent: s.stacks.find(k => k.id === S.stack).note }));
   } else {
-    rows.push(el("div", { className: "row" }, views, tabs(fams.map(f => [f, FAMILIES[f]]), f => S.families.includes(f), f => { S.families = [f]; S.pick = null; S.question = null; renderLibrary(); render(); }, "Instrument")));
-    rows.push(el("p", { className: "note", textContent: "Each row is the same instrument taken out of the recording by a different method. Click a row, or use the up and down arrow keys, to switch without losing your place." }));
+    rows.push(el("div", { className: "row" }, views, tabs(fams.map(f => [f, FAMILIES[f]]), f => S.families.includes(f), f => { const band = players().some(l => !l.focus && audible(l)); S.families = [f]; S.pick = null; S.moreVersions = false; render(); mix(true, band); }, "Instrument")));
+    rows.push(el("p", { className: "note", textContent: "The same instrument, separated by different methods. Start with the recommended one. Click a row, or press the up and down arrow keys, to switch without losing your place." }));
   }
   $("#head").replaceChildren(...rows);
 }
@@ -176,20 +224,20 @@ function answered(q) {
   return n === 0 ? title : n < q.asks.length ? `${title}, ${n} of ${q.asks.length} answered` : `${title}, answered`;
 }
 function pickStack(id) {
-  S.stack = id; S.solo.clear(); S.mute.clear(); S.original = false; render();
+  S.stack = id; S.off.clear(); S.original = false; render();
   const first = players()[0]?.stem; if (first) goWhereItPlays(first);
 }
 function laneNode(l) {
   if (l.title) return el("div", { className: "part-title", textContent: l.title });
-  const id = l.stem.id, cmp = S.view === "compare";
-  const pick = el("button", { className: "pick", title: cmp ? l.name : `Hear only this. Click again to bring the others back.${l.stem.detail ? `\n${l.stem.detail}` : ""}\nMade by: ${l.stem.how}`, onclick: () => { hearOnly(id); if (cmp) goWhereItPlays(l.stem); } },
+  const id = l.stem.id;
+  const pick = el("button", { className: "pick", title: l.version ? l.name : `Hear only this. Click again to bring the others back.${l.stem.detail ? `\n${l.stem.detail}` : ""}\nMade by: ${l.stem.how}`, onclick: () => { if (l.version) { pickVersion(l); goWhereItPlays(l.stem); } else solo(l); } },
     el("b", { textContent: l.name }), l.sub ? el("span", { textContent: l.sub }) : null);
   const names = el("div", { className: "names" }, pick);
-  if (l.splittable) names.append(el("button", { className: "split", textContent: l.group ? "Merge" : `Split in ${l.kids.length}`, onclick: () => { for (const x of [l.stem, ...l.kids]) { S.solo.delete(x.id); S.mute.delete(x.id); } S.split.has(l.stem.part) ? S.split.delete(l.stem.part) : S.split.add(l.stem.part); render(); } }));
-  if (!cmp) {
+  if (l.splittable) names.append(el("button", { className: "split", textContent: l.group ? "Merge" : `Split in ${l.kids.length}`, onclick: () => toggleSplit(l) }));
+  if (!l.version) {
     if (!l.group) names.append(el("input", { className: "vol", type: "range", min: 0, max: 1.5, step: 0.05, value: S.vol[id] ?? 1, title: "Volume. Double-click to reset.", aria: { label: `${l.name} volume` }, oninput: e => { S.vol[id] = +e.target.value; engine.setGains(gains()); }, ondblclick: e => { e.target.value = S.vol[id] = 1; engine.setGains(gains()); } }));
-    const m = el("button", { className: "ms", textContent: "Mute", title: `Silence ${l.name}`, aria: { label: `Mute ${l.name}` }, onclick: () => flip(S.mute, id) }); m.dataset.m = "";
-    const s = el("button", { className: "ms", textContent: "Solo", title: "Play only this part. Click again for all parts. Shift-click to add it to the parts already soloed.", aria: { label: `Solo ${l.name}` }, onclick: e => e.shiftKey ? flip(S.solo, id) : hearOnly(id) }); s.dataset.s = "";
+    const m = el("button", { className: "ms", textContent: "Mute", title: `Turn ${l.name} off or on`, aria: { label: `Mute ${l.name}` }, onclick: () => toggleMute(l) }); m.dataset.m = "";
+    const s = el("button", { className: "ms", textContent: "Solo", title: "Play only this. Click again to bring everything back.", aria: { label: `Solo ${l.name}` }, onclick: () => solo(l) }); s.dataset.s = "";
     names.append(m, s);
   }
   const row = el("div", { className: `lane${l.group ? " group" : ""}${l.child ? " child" : ""}` }, names);
@@ -201,10 +249,13 @@ function render() {
   lanes = buildLanes();
   if (S.view === "compare" && !players().some(l => l.stem.id === S.pick)) S.pick = players()[0]?.stem.id ?? null;
   for (const l of lanes) { const n = laneNode(l); if (l.stem) l.node = n; l.box = n; }
-  const scope = S.view === "compare" ? S.song.stems.filter(s => S.families.includes(s.family)) : S.song.stems.filter(s => s.stack === S.stack);
-  const quiet = scope.filter(s => s.silent).length;
-  $("#lanes").replaceChildren(...lanes.map(l => l.box),
-    quiet ? el("button", { className: "more", textContent: S.showSilent ? "Hide almost silent parts" : `Show ${quiet} almost silent part${quiet > 1 ? "s" : ""}`, onclick: () => { S.showSilent = !S.showSilent; render(); } }) : "");
+  const quiet = S.view === "parts" ? S.song.stems.filter(s => s.stack === S.stack && s.silent).length : 0;
+  const hidden = S.view === "compare" ? versions().length - versions().filter(worthHearing).length : 0;
+  const more = (text, act) => el("button", { className: "more", textContent: text, onclick: () => { act(); render(); } });
+  const boxes = lanes.map(l => l.box), bandAt = lanes.findIndex(l => l.title === "Rest of the band");
+  if (hidden && versions().some(worthHearing)) boxes.splice(bandAt < 0 ? boxes.length : bandAt, 0, more(S.moreVersions ? "Show only the main versions" : `Show ${hidden} more experiment${hidden > 1 ? "s" : ""}`, () => { S.moreVersions = !S.moreVersions; }));
+  if (quiet) boxes.push(more(S.showSilent ? "Hide almost silent parts" : `Show ${quiet} almost silent part${quiet > 1 ? "s" : ""}`, () => { S.showSilent = !S.showSilent; }));
+  $("#lanes").replaceChildren(...boxes);
   $("#marks").style.height = `${$("#lanes").offsetHeight + 46}px`;
   renderHead();
   engine.setStems([...players().map(l => l.stem), ...(S.song.mix ? [S.song.mix] : [])]);
@@ -279,7 +330,7 @@ function showTransport() {
   const set = (id, on, can) => { $(id).setAttribute("aria-pressed", on); $(id).disabled = !can; };
   set("#original", S.original, !!S.song.mix); set("#loop", S.loopOn, !!S.loop); set("#zoom", S.zoomed, !!S.loop);
   if (engine.error) hint(engine.error, true);
-  else hint("Space plays, ↑ ↓ solos the next part, Esc plays all, O is the original, drag to loop");
+  else hint(`Space plays, ↑ ↓ ${inFocusView() ? "switches track" : "solos the next part"}, Esc plays all, O is the original, drag to loop`);
 }
 
 // ---- input ----
@@ -330,17 +381,14 @@ async function open(id, question = null) {
       S.song = d;
     } catch (e) { if (turn === opening) $("#lanes").replaceChildren(el("p", { className: "wait", textContent: `Couldn't open ${title}: ${e.message}` })); return; }
     engine.setSong(S.song); peaks = new Map();
-    Object.assign(S, { stack: S.song.stacks[0].id, view: "parts", pick: null, vol: {}, loop: null, loopOn: false, zoomed: false });
-    S.solo.clear(); S.mute.clear();
+    Object.assign(S, { stack: S.song.stacks[0].id, view: "parts", pick: null, vol: {}, loop: null, loopOn: false, zoomed: false, pickOff: false, moreVersions: false });
+    S.off.clear();
   }
-  if (S.question && !question) { S.view = "parts"; S.solo.clear(); }   // leaving a check for the song itself
+  const reset = question || S.view === "check";
+  if (reset) { S.view = question ? "check" : "parts"; S.off.clear(); S.pickOff = false; }
   S.question = question; S.original = false;
-  if (question?.view === "compare") Object.assign(S, { view: "compare", families: question.families, pick: question.start });
-  if (question?.view === "parts") {
-    const top = S.song.stems.find(s => s.part === question.focus && s.stack === "rec" && !s.parent);
-    S.view = "parts"; S.stack = "rec"; S.split.add(question.focus); S.mute.clear(); S.solo = new Set([top.id]);
-  }
   renderLibrary(); render(); setView();
+  if (question) mix(true, false);
   if (question) { goMoment(...question.span); $("#score").scrollTop = 0; }
 }
 window.player = { S, engine };  // handy in the browser console

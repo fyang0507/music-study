@@ -31,7 +31,7 @@ PARTS = {
     "drums": ("Drums", "drums"), "kick": ("Kick", "drums"), "snare": ("Snare", "drums"), "toms": ("Toms", "drums"),
     "hh": ("Hi-hat", "drums"), "ride": ("Ride", "drums"), "crash": ("Crash", "drums"),
     "bass": ("Bass", "bass"),
-    "guitar": ("Guitar", "guitar"), 
+    "guitar": ("Guitar", "guitar"),
     "L": ("Left side of the guitar track", "guitar"), "R": ("Right side of the guitar track", "guitar"),
     "C": ("Middle of the guitar track", "guitar"), "guitar_rest": ("Leftover guitar sound", "guitar"),
     "ac_guitar": ("Acoustic guitar", "guitar"), "acoustic_guitar": ("Acoustic guitar", "guitar"),
@@ -81,24 +81,26 @@ BENCH_SONGS = {
 }
 USABLE = ["Good enough", "Partly", "Not usable"]
 EARLY = "Early version of the split: it still relies mainly on stereo position."
-# Listening checks. "compare" opens Compare versions on some instruments; "parts" opens Arrangement with one
-# instrument on top and soloed. span is the loop in seconds. A check is hidden while its start track doesn't exist.
+# Listening checks. Each opens a loop (span, in seconds) with only its tracks on top and the rest of the band below.
+# A check is hidden while one of its tracks doesn't exist.
 QUESTIONS = [
-    {"id": "nide-two-guitars", "song": "nide", "title": "Guitar 1 and Guitar 2", "view": "parts", "focus": "guitar",
-     "span": [160, 210], "start": "nide/sw_guitars/guitar_1", "note": EARLY, "asks": [
+    {"id": "nide-two-guitars", "song": "nide", "title": "Guitar 1 and Guitar 2",
+     "span": [160, 210], "tracks": ["nide/sw_guitars/guitar_1", "nide/sw_guitars/guitar_2", "nide/sw_guitars/guitar_rest"],
+     "note": EARLY, "asks": [
          {"id": "complete", "ask": "Do Guitar 1 and Guitar 2 each sound like one complete guitar?",
           "answers": ["Both do", "Only Guitar 1", "Only Guitar 2", "Neither", "Can't tell"]},
          {"id": "leftover", "ask": "Does the leftover track contain notes that belong to either guitar?",
           "answers": ["No", "A few", "Many", "Can't tell"]}]},
-    {"id": "chuang-one-or-two", "song": "chuang", "title": "Two parts or one doubled", "view": "parts", "focus": "guitar",
-     "span": [90, 135], "start": "chuang/sw_guitars/guitar_1", "note": EARLY, "asks": [
+    {"id": "chuang-one-or-two", "song": "chuang", "title": "Two parts or one doubled",
+     "span": [90, 135], "tracks": ["chuang/sw_guitars/guitar_1", "chuang/sw_guitars/guitar_2", "chuang/sw_guitars/guitar_rest"],
+     "note": EARLY, "asks": [
          {"id": "parts", "ask": "Are Guitar 1 and Guitar 2 two different parts, or one part played twice?",
           "answers": ["Two different parts", "One part played twice", "Can't tell"]}]},
-    {"id": "guitars-type", "song": "dashi", "title": "Acoustic and electric guitar", "view": "compare", "families": ["guitar"],
-     "span": [65, 105], "start": "dashi/bsrofo_sw-guitar_deformer_s/ac_guitar", "labels": ["Acoustic guitar", "Electric guitar"],
+    {"id": "guitars-type", "song": "dashi", "title": "Acoustic and electric guitar",
+     "span": [65, 105], "tracks": ["dashi/bsrofo_sw-guitar_deformer_s/ac_guitar", "dashi/bsrofo_sw-guitar_deformer_s/e_guitar"],
      "asks": [{"id": "usable", "ask": "Can you follow the acoustic and the electric guitar separately?", "answers": USABLE}]},
-    {"id": "orchestra", "song": "dingxi", "title": "Strings and winds", "view": "compare", "families": ["strings", "winds"],
-     "span": [20, 60], "start": "dingxi/bsrofo_sw-other_deformer_s/strings",
+    {"id": "orchestra", "song": "dingxi", "title": "Strings and winds",
+     "span": [20, 60], "tracks": ["dingxi/bsrofo_sw-other_deformer_s/strings", "dingxi/bsrofo_sw-other_deformer_s/wind"],
      "asks": [{"id": "usable", "ask": "Is the orchestra separated well enough to study how it is arranged?", "answers": USABLE}]},
 ]
 

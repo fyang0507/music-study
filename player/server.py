@@ -85,7 +85,7 @@ class Handler(SimpleHTTPRequestHandler):
                         load_library()  # so reloading the page picks up new tracks
                         verdicts = load_verdicts()
                     self.reply({"songs": [{"id": s.id, **s.meta} for s in SONGS.values()], "verdicts": verdicts,
-                                "questions": [x for x in library.QUESTIONS if x["start"] in STEMS]})
+                                "questions": [x for x in library.QUESTIONS if all(t in STEMS for t in x["tracks"])]})
                 case "/api/song":
                     self.reply(library.describe(SONGS[q["id"]]))
                 case "/api/peaks":
