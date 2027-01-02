@@ -67,3 +67,9 @@ def test_blended_guitars_are_named_and_checked(tmp_path, monkeypatch):
     assert [s.info["label"] for s in stems] == ["Guitar 1", "Other guitars (blended)"]
     q = library.questions([s.id for s in stems])[0]
     assert q["tracks"] == ["nide/sw_guitars/guitar_1", "nide/sw_guitars/guitar_rest"]
+
+
+def test_guitar_counts():
+    assert library._counts("2+", 10.0) == [[0.0, 10.0, "2+"]]
+    assert library._counts([[5, 9, "3+"], [0, 5, 1], [9, 3, "1"], [1, 2, "many"], "x", None], 10.0) == [[0.0, 5.0, "1"], [5.0, 9.0, "3+"]]
+    assert library._counts(None, 10.0) == [] and library._counts({"a": 1}, 10.0) == []

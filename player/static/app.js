@@ -26,9 +26,16 @@ const engine = new Engine(showTransport);
 // ---- which lanes, and what is audible ----
 const stem = id => S.song.stems.find(s => s.id === id);
 const visible = s => S.showSilent || !s.silent;
+// How many guitars a row holds: "1 guitar" when sure, "2+ guitars" for at least two, "up to 3+ guitars" when it varies.
+const guitars = n => `${n} guitar${n === "1" ? "" : "s"}`;
+function howMany(s) {
+  const all = (s.counts ?? []).map(c => c[2]), top = Math.max(...all.map(n => parseInt(n)));
+  if (!all.length) return "";
+  return `${all.every(n => parseInt(n) === top) ? "" : "up to "}${guitars(`${top}${all.includes(`${top}+`) ? "+" : ""}`)}`;
+}
 // "Other guitars (blended)" becomes a name and a second line, so the part in brackets is never cut off.
 const nameOf = s => s.label.replace(/ \(.*\)$/, "");
-const subOf = s => [s.label.match(/ \((.*)\)$/)?.[1] ?? s.detail.split(/[.;]/)[0], s.silent ? "almost silent" : ""].filter(Boolean).join(", ");
+const subOf = s => [howMany(s), s.label.match(/ \((.*)\)$/)?.[1] ?? s.detail.split(/[.;]/)[0], s.silent ? "almost silent" : ""].filter(Boolean).join(", ");
 const leftover = s => s.label.includes("leftover");
 const inFocusView = () => S.view === "check" || S.view === "compare";
 
@@ -297,16 +304,24 @@ function draw() {
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const g = c.getContext("2d"), p = peaks.get(l.stem.id); g.clearRect(0, 0, w, h);
     if (!p) continue;
-    const on = audible(l) && !S.original, n = p.length / 2, per = (S.view1 - S.view0) / w * 100, mid = h / 2;
+    const on = audible(l) && !S.original, n = p.length / 2, per = (S.view1 - S.view0) / w * 100;
+    const top0 = l.stem.counts?.length ? 13 * dpr : 0, half = (h - top0) / 2, mid = top0 + half;   // room for the guitar counts
     for (const [k, alpha] of [[0, 0.32], [1, 1]]) {   // light: peaks, solid: average loudness
       g.globalAlpha = on ? alpha : alpha * 0.55; g.fillStyle = on ? colour(l.stem.family) : "#b4bfc8"; g.beginPath();
       for (let x = 0; x < w; x++) {
         const from = S.view0 * 100 + x * per; let i = Math.floor(from), top = 0;
         const to = Math.min(n, Math.max(i + 1, Math.floor(from + per)));
         for (i = Math.max(0, i); i < to; i++) if (p[i * 2 + k] > top) top = p[i * 2 + k];
-        if (top > 2) { const y = top / 255 * mid * 0.94; g.rect(x, mid - y, 1, y * 2); }
+        if (top > 2) { const y = top / 255 * half * 0.94; g.rect(x, mid - y, 1, y * 2); }
       }
       g.fill();
+    }
+    g.globalAlpha = on ? 1 : 0.6; g.fillStyle = "#1b2433"; g.font = `600 ${11 * dpr}px "Avenir Next", "PingFang SC", sans-serif`; g.textBaseline = "top";
+    for (const [a, b, n] of l.stem.counts ?? []) {   // the count stays readable while its section is partly off screen
+      const x0 = Math.max(0, (a - S.view0) / (S.view1 - S.view0) * w), x1 = Math.min(w, (b - S.view0) / (S.view1 - S.view0) * w);
+      const text = [guitars(n), n].find(t => g.measureText(t).width + 8 * dpr < x1 - x0);
+      if (!text) continue;
+      g.fillRect(x0, dpr, dpr, 11 * dpr); g.fillText(text, x0 + 4 * dpr, 1.5 * dpr);
     }
   }
 }

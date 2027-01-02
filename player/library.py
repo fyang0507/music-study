@@ -6,7 +6,9 @@ Two layouts are understood:
 Separate guitarists go in data/_bench/<song>/sw_guitars/: guitar_1.flac, guitar_2.flac, ... plus an optional
 guitar_rest.flac for sound that belongs to no single guitar, and an optional guitars.json with a short description
 per row, e.g. {"guitar_1": "clean, mostly on the left"}, "about" for how the split was made,
-and "labels" to rename rows, e.g. {"labels": {"guitar_rest": "Other guitars (blended)"}}. Without that folder a song has one guitar row.
+and "labels" to rename rows, e.g. {"labels": {"guitar_rest": "Other guitars (blended)"}}.
+"counts" says how many guitars a row holds, "1" when sure and "2+" for "at least 2", for the whole row or by section
+in seconds: {"counts": {"guitar_1": "1", "guitar_rest": [[85, 106, "2+"], [121, 145.4, "3+"]]}}. Without that folder a song has one guitar row.
 Nothing here writes to those folders. Derived data goes to data/_player/.
 """
 import json
@@ -167,6 +169,21 @@ def _order(s):
     return ORDER.index(part) if part in ORDER else len(ORDER), 0
 
 
+def _counts(value, length):
+    """[[start, end, "2+"], ...] from a guitars.json count, leaving out anything malformed."""
+    if isinstance(value, (str, int)):
+        value = [[0, length, value]]
+    out = []
+    for row in value if isinstance(value, list) else []:
+        try:
+            a, b, n = float(row[0]), float(row[1]), str(row[2]).strip()
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+        if a < b and re.fullmatch(r"[1-9]\d?\+?", n):
+            out.append([a, b, n])
+    return sorted(out)
+
+
 def _bench_song(key):
     title, artist, moments = BENCH_SONGS[key]
     d = BENCH / key
@@ -194,6 +211,7 @@ def _bench_song(key):
     if not isinstance(notes, dict):
         notes = {}
     labels = notes["labels"] if isinstance(notes.get("labels"), dict) else {}
+    counts = notes["counts"] if isinstance(notes.get("counts"), dict) else {}
     stems = []
     for (run, part), files in found.items():
         stack, parent, how = RUNS[run]
@@ -201,6 +219,7 @@ def _bench_song(key):
         if run == "sw_guitars":
             extra["detail"] = str(notes.get(part, ""))
             named = str(labels.get(part, ""))
+            extra["counts"] = _counts(counts.get(part), mix.info["frames"] / mix.info["sr"])
         label, family = PARTS.get(part, (part, "other"))
         if run == "sw_guitars" and named:
             extra["label"] = named
