@@ -123,3 +123,4 @@ main { display: flex; flex-direction: column; min-width: 0; }
   #library { display: flex; overflow-x: auto; padding: 8px; border: 0; } #library h2 { display: none; }
   .song, .question { width: auto; flex: none; } #head { padding: 10px 16px; }
 }
+.lane.group .pick b { flex: none; }

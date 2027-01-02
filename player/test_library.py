@@ -51,8 +51,8 @@ def test_truncated_audio_is_left_out(tmp_path, monkeypatch):
 
 
 def test_a_third_guitar_joins_the_check():
-    ids = [f"nide/sw_guitars/guitar_{n}" for n in ("1", "10", "2", "3", "rest")]
-    q = library.questions(ids)[0]
+    ids = [f"chuang/sw_guitars/guitar_{n}" for n in ("1", "10", "2", "3", "rest")]
+    [q] = library.questions(ids)
     assert [t.rpartition("_")[2] for t in q["tracks"]] == ["1", "2", "3", "10", "rest"]
 
 

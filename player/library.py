@@ -82,17 +82,20 @@ BENCH_SONGS = {
     "dingxi": ("定西", "李志", [(20, 60, "Orchestral intro"), (270, 310, "Full band with orchestra")]),
 }
 USABLE = ["Good enough", "Partly", "Not usable"]
-SPLIT = ("A guitar row is silent where the guitars couldn't be told apart. They are all in the blended row there. "
+SPLIT = ("A dashed line means that guitar isn't separated there and may be playing inside another row. "
          "1+ means at least one guitar, so there may be more. 2+ needs proof: two positions playing different notes.")
 # Listening checks. Each opens a loop (span, in seconds) with only its tracks on top and the rest of the band below.
-# A check is hidden while one of its tracks doesn't exist.
+# A check is hidden while one of its tracks doesn't exist. "play" names the tracks that are on at first, if not the whole group.
 QUESTIONS = [
-    {"id": "nide-split", "song": "nide", "title": "Guitar 1 and Guitar 2",
-     "span": [165, 207], "tracks": ["nide/sw_guitars/guitar_1"], "note": SPLIT, "asks": [
-         {"id": "clean", "ask": "Do Guitar 1 and Guitar 2 each sound like one complete guitar?",
-          "answers": ["Both do", "Only Guitar 1", "Only Guitar 2", "Neither", "Can't tell"]},
-         {"id": "third", "ask": "Do you hear a third guitar in this section?",
-          "answers": ["No", "In Guitar 1", "In Guitar 2", "In both", "Can't tell"]}]},
+    {"id": "nide-guitar-2", "song": "nide", "title": "Guitar 2 from 4:25 to 4:51",
+     "span": [265, 291], "tracks": ["nide/sw_guitars/guitar_2"], "play": ["nide/sw_guitars/guitar_2"],
+     "note": "Some of the distorted guitar is expected to leak in here. " + SPLIT, "asks": [
+         {"id": "complete", "ask": "Does Guitar 2 sound like one complete guitar here?",
+          "answers": ["Yes", "Yes, with some leak", "Notes are missing", "No", "Can't tell"]}]},
+    {"id": "nide-same-guitar", "song": "nide", "title": "Guitar 1 before and after 1:25",
+     "span": [70, 100], "tracks": ["nide/sw_guitars/guitar_1"], "play": ["nide/sw_guitars/guitar_1"], "asks": [
+         {"id": "same", "ask": "Is Guitar 1 the same guitar before and after 1:25?",
+          "answers": ["Same guitar", "Different guitars", "Can't tell"]}]},
     {"id": "nide-chord", "song": "nide", "title": "The distorted sound at 2:40",
      "span": [158, 172], "tracks": ["nide/sw_guitars/guitar_1"], "asks": [
          {"id": "who", "ask": "Who plays the distorted sound at 2:40?",
@@ -119,7 +122,7 @@ def questions(stems):
         if folder.endswith("/sw_guitars"):
             number = lambda i: int(n) if (n := i.rpartition("_")[2]).isdigit() else 999  # guitar_rest goes last
             tracks = sorted((i for i in stems if i.startswith(f"{folder}/guitar_")), key=number)
-            if len(tracks) > 1:
+            if len(tracks) > 1 and all(t in stems for t in q["tracks"]):
                 out.append({**q, "tracks": tracks})
         elif all(t in stems for t in q["tracks"]):
             out.append(q)

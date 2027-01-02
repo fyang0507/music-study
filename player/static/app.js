@@ -307,8 +307,9 @@ function drawRuler() {
 const without = (rows, cuts) => cuts.reduce((left, [c, d]) => left.flatMap(([a, b, ...x]) => [[a, Math.min(b, c), ...x], [Math.max(a, d), b, ...x]].filter(([p, q]) => q - p > 0.01)), rows);
 function captions(s) {
   const folder = s.id.slice(0, s.id.lastIndexOf("/") + 1), near = S.song.stems.filter(x => x !== s && x.id.startsWith(folder) && x.blends);
-  const called = w => { const k = w.replace("?", ""), x = S.song.stems.find(y => y.id === folder + k); return (x ? nameOf(x) : k) + (w.endsWith("?") ? "?" : ""); };
-  const out = (s.blends ?? []).map(([a, b, who]) => ({ a, b, text: [who.map(called).join(" + "), `${who.length} guitars`] }));
+  const called = w => { const k = w.replace("?", ""), x = S.song.stems.find(y => y.id === folder + k); const twin = x && S.song.stems.some(y => y !== x && y.id.startsWith(folder) && nameOf(y) === nameOf(x));   // two "Electric guitar" rows: say which
+    return (x ? twin ? x.label : nameOf(x) : k) + (w.endsWith("?") ? "?" : ""); };
+  const out = (s.blends ?? []).map(([a, b, who]) => ({ a, b, text: [who.map(called).join(" + "), guitars(`${Math.max(1, who.filter(w => !w.endsWith("?")).length)}+`)] }));
   for (const [a, b, n] of without(s.counts ?? [], s.blends ?? [])) out.push({ a, b, text: [guitars(n), n] });
   if (!s.blends || s.part === "guitar_rest") return out;
   for (const x of near) {
@@ -502,7 +503,7 @@ async function open(id, question = null) {
   if (question) {   // start with the groups it is about, unfolded, and the rest one click away
     const about = new Set(question.tracks.map(t => stem(t).family));
     for (const k of about) S.closed.delete(k);
-    S.at = [...about][0]; render(); set(groups.filter(g => !about.has(g.key)).flatMap(g => g.tracks), false); refresh();
+    S.at = [...about][0]; render(); set(tracks().filter(t => question.play ? !question.play.includes(t.stem.id) : !about.has(t.key)), false); refresh();
   }
   if (question) { goMoment(...question.span); $("#score").scrollTop = 0; }
   if (gone) hint("The tracks for this check are being replaced. Reload the page in a minute.", true);
