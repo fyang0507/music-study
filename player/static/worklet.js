@@ -41,7 +41,7 @@ class Mixer extends AudioWorkletProcessor {
     }
     return true;
   }
-  // Mix n samples from position p into [L, R]. With `ramp`, mute/solo changes glide over about 12 ms.
+  // Mix n samples from position p into [L, R]. With `ramp`, on/mute changes glide over about 12 ms.
   read(p, n, [L, R], ramp) {
     L.fill(0, 0, n); R.fill(0, 0, n);
     const step = 1 / (0.012 * sampleRate);

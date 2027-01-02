@@ -1,5 +1,5 @@
 // The page itself: which lanes to show, what should be audible, and drawing.
-// Every change goes through render() (rebuild lanes) or refresh() (same lanes, new mute/solo state).
+// Every change goes through render() (rebuild lanes) or refresh() (same lanes, something turned on or off).
 import { Engine } from "./engine.js";
 
 const $ = s => document.querySelector(s);
@@ -15,9 +15,9 @@ function el(tag, props = {}, ...kids) {
 
 const S = {
   song: null, view: "parts", stack: null, families: ["guitar"], showSilent: false,
-  off: new Set(), offGroups: new Set(), vol: {},   // what is silenced: single tracks (by id) and whole groups (by key)
+  off: new Set(), vol: {},                         // the muted tracks. Nothing else decides what plays: a group is just its tracks.
   closed: new Set(["drums"]), at: null,            // groups folded up, and the group the arrow keys work in
-  pick: null,                                      // the one version playing in Compare
+  pick: null, pickOff: false,                      // the one version playing in Compare, and whether it is muted
   moreVersions: false,
   original: false, loop: null, loopOn: false, view0: 0, view1: 1, question: null,
 };
@@ -83,70 +83,55 @@ function worthHearing(s) {
 const coverage = s => s.ranges[0][1] - s.ranges[0][0] < S.song.frames / S.song.sr * 0.95 ? `only ${s.ranges.map(([a, b]) => `${clock(a)}–${clock(b)}`).join(", ")}` : "whole song";
 const tracks = () => groups.flatMap(g => g.tracks);
 const groupOf = t => groups.find(g => g.key === t.key);
-const own = t => t.version ? S.pick === t.stem.id : !S.off.has(t.stem.id);   // on, as far as the track itself goes
-const audible = t => !S.offGroups.has(t.key) && own(t);
-const sounding = g => g.tracks.some(audible);
-const soloTrack = t => groupOf(t).tracks.length > 1 && !t.version && groupOf(t).tracks.every(k => audible(k) === (k === t));
-const soloGroup = g => groups.length > 1 && groups.every(k => sounding(k) === (k === g));
+const audible = t => t.version ? S.pick === t.stem.id && !S.pickOff : !S.off.has(t.stem.id);
+const isOnly = some => tracks().every(t => audible(t) === (some.includes(t) && (!t.version || S.pick === t.stem.id)));
+// A group is "on", "off" or, when only some of its tracks play, "some". Versions count as one track.
+function stateOf(g) { const n = g.tracks.filter(audible).length; return !n ? "off" : n === g.tracks.length || g.tracks[0].version ? "on" : "some"; }
 function gains() {
   if (S.original && S.song.mix) return { [S.song.mix.id]: 1 };
-  return Object.fromEntries(tracks().filter(audible).map(t => [t.stem.id, (S.vol[t.stem.id] ?? 1) * (S.vol[t.key] ?? 1)]).filter(([, g]) => g > 0));
+  return Object.fromEntries(tracks().filter(audible).map(t => [t.stem.id, (S.vol[t.stem.id] ?? 1) * (groupOf(t).tracks.length > 1 || t.version ? S.vol[t.key] ?? 1 : 1)]).filter(([, g]) => g > 0));
 }
 function refresh() {
   for (const l of lanes) if (l.node) {
-    const on = l.group ? sounding(l.group) : audible(l.track), silenced = l.group ? !on : !own(l.track), alone = l.group ? soloGroup(l.group) : soloTrack(l.track);
-    const mute = l.node.querySelector("[data-m]");
-    l.on = on && !S.original;
+    const state = l.group ? stateOf(l.group) : audible(l.track) ? "on" : "off", sound = l.node.querySelector("[data-sound]");
+    l.on = state !== "off" && !S.original;
     l.node.classList.toggle("off", !l.on);
-    l.node.classList.toggle("cue", l.on && (alone || !!l.version));
-    if (mute) { mute.setAttribute("aria-pressed", silenced); mute.textContent = silenced ? "Muted" : "Mute"; }
-    l.node.querySelector("[data-s]")?.setAttribute("aria-pressed", alone);
-    if (!l.many) l.node.querySelector(".pick").setAttribute("aria-pressed", on);
+    l.node.classList.toggle("cue", l.on && !!l.version);
+    if (sound) {
+      sound.dataset.sound = state; sound.setAttribute("aria-pressed", { on: "true", off: "false", some: "mixed" }[state]);
+      sound.textContent = state === "some" ? `${l.group.tracks.filter(audible).length} of ${l.group.tracks.length} on` : state === "on" ? "On" : "Muted";
+    }
+    l.node.querySelector(".pick").setAttribute("aria-pressed", !S.original && isOnly(l.group ? l.group.tracks : [l.track]));
   }
-  const quiet = S.offGroups.size || S.off.size;
-  $("#corner").replaceChildren(quiet ? el("button", { id: "all", textContent: "Play everything", title: "Turn every group and track back on (Esc)", onclick: playAll }) : "Everything is playing");
+  $("#corner").replaceChildren(...(tracks().every(t => t.version || audible(t)) && !S.pickOff ? [] : [el("button", { id: "all", textContent: "Play everything", title: "Turn every track on (Esc)", onclick: playAll })]), "Click a name to hear only that");
   engine.setGains(gains());
   draw(); showTransport();
 }
 
 // ---- actions ----
-// One rule at both levels: Mute silences the row itself, Solo silences the others next to it.
-// For a group those are the other groups. For a track they are the other tracks in its group; other groups stay as they are.
+// Every track is on or muted, and that is all there is. Everything below only sets those toggles.
+function set(list, on) { for (const t of list) t.version ? S.pickOff = !on : on ? S.off.delete(t.stem.id) : S.off.add(t.stem.id); }
 const touch = key => { S.original = false; S.at = key; };
-function wake(g) { S.offGroups.delete(g.key); if (!g.tracks.some(own)) for (const t of g.tracks) S.off.delete(t.stem.id); }
-function playAll() { S.off.clear(); S.offGroups.clear(); S.original = false; refresh(); }
-function toggleSoloGroup(g) {
-  touch(g.key);
-  if (soloGroup(g)) S.offGroups.clear();
-  else { S.offGroups = new Set(groups.filter(k => k !== g).map(k => k.key)); wake(g); }
-  refresh();
+function toggleTrack(t) { touch(t.key); set([t], !audible(t)); refresh(); }
+function toggleGroup(g) { touch(g.key); set(g.tracks, stateOf(g) !== "on"); refresh(); }   // some on: first click turns on the rest
+function playAll() { S.original = false; set(tracks(), true); refresh(); }
+function hearOnly(list) {   // a second click brings everything back
+  if (!S.original && isOnly(list)) return playAll();
+  touch(list[0].key); set(tracks(), false); set(list, true); refresh();
 }
-function toggleSoloTrack(t, again = true) {
-  touch(t.key);
-  const back = again && soloTrack(t);
-  for (const k of groupOf(t).tracks) back || k === t ? S.off.delete(k.stem.id) : S.off.add(k.stem.id);
-  S.offGroups.delete(t.key); refresh();
-}
-function toggleMuteGroup(g) { touch(g.key); sounding(g) ? S.offGroups.add(g.key) : wake(g); refresh(); }
-function toggleMuteTrack(t) { touch(t.key); if (own(t)) S.off.add(t.stem.id); else { S.off.delete(t.stem.id); S.offGroups.delete(t.key); } refresh(); }
-// Clicking a track's name: hear only this one, out of everything. Clicking it again brings everything back.
-function hearOnly(t) {
-  const was = !S.original && tracks().every(k => audible(k) === (k.stem.id === t.stem.id));
-  if (was) return playAll();
-  S.offGroups = new Set(groups.filter(k => k.key !== t.key).map(k => k.key)); toggleSoloTrack(t, false);
-}
-function pickVersion(t) { touch(t.key); S.pick = t.stem.id; S.offGroups.delete(t.key); refresh(); }
+function pickVersion(t) { touch(t.key); S.pick = t.stem.id; S.pickOff = false; refresh(); }
 function fold(g) { S.closed.has(g.key) ? S.closed.delete(g.key) : S.closed.add(g.key); S.at = g.key; render(); }
-// Arrow keys: solo the next track in the group you last used. The other groups stay as they are.
+// Arrow keys go through the group you last used, one track at a time. Other groups stay as they are.
 const arrowGroup = () => { const many = groups.filter(g => g.tracks.length > 1); return many.find(g => g.key === S.at) ?? many[0]; };
 function step(d) {
   const g = arrowGroup(), now = engine.now() / S.song.sr;
   if (!g) return;
-  const list = g.tracks.filter(t => own(t) || t.stem.ranges.some(([a, b]) => now >= a && now < b));   // skip versions with no audio here
+  const list = g.tracks.filter(t => S.pick === t.stem.id || t.stem.ranges.some(([a, b]) => now >= a && now < b));   // skip versions with no audio here
+  if (!list.length) return;
   const on = list.filter(audible), i = on.length === 1 ? list.indexOf(on[0]) : -1;
   const to = list[i < 0 ? (d > 0 ? 0 : list.length - 1) : (i + d + list.length) % list.length];
   if (S.closed.has(g.key)) fold(g);
-  to.version ? pickVersion(to) : toggleSoloTrack(to, false);
+  if (to.version) pickVersion(to); else { touch(g.key); set(g.tracks, false); set([to], true); refresh(); }
   lanes.find(l => l.track?.stem.id === to.stem.id)?.node.scrollIntoView({ block: "nearest" });
 }
 const length = () => S.song.frames / S.song.sr;
@@ -215,9 +200,9 @@ function tabs(items, isOn, pick, label) {
 }
 function setViewKind(v) {
   const changed = v !== S.view; S.view = v; S.question = null; S.original = false;
-  if (changed) { S.off.clear(); S.offGroups.clear(); S.at = null; }
+  if (changed) { S.off.clear(); S.pickOff = false; S.at = null; }
   renderLibrary(); render();
-  if (changed && v === "compare") toggleSoloGroup(groups[0]);
+  if (changed && v === "compare") hearOnly(groups[0].tracks);
 }
 function renderHead() {
   const s = S.song, fams = Object.keys(FAMILIES).filter(f => s.stems.some(x => x.family === f && visible(x)));
@@ -228,7 +213,7 @@ function renderHead() {
     rows.push(el("div", { className: "row" }, views, s.stacks.length > 1 ? tabs(s.stacks.map(k => [k.id, k.label]), k => k === S.stack, pickStack, "Separated with") : null));
     if (s.stacks.length > 1) rows.push(el("p", { className: "note", textContent: s.stacks.find(k => k.id === S.stack).note }));
   } else {
-    rows.push(el("div", { className: "row" }, views, tabs(fams.map(f => [f, FAMILIES[f]]), f => S.families.includes(f), f => { const only = soloGroup(groups[0]); S.families = [f]; S.pick = null; S.moreVersions = false; S.at = f; S.offGroups.delete(f); render(); if (only && !soloGroup(groups[0])) toggleSoloGroup(groups[0]); }, "Instrument")));
+    rows.push(el("div", { className: "row" }, views, tabs(fams.map(f => [f, FAMILIES[f]]), f => S.families.includes(f), f => { const only = isOnly(groups[0].tracks); S.families = [f]; S.pick = null; S.moreVersions = S.pickOff = false; S.at = f; render(); if (only && !isOnly(groups[0].tracks)) hearOnly(groups[0].tracks); }, "Instrument")));
     rows.push(el("p", { className: "note", textContent: "The same instrument, separated by different methods. Start with the recommended one. Click a row, or press the up and down arrow keys, to switch without losing your place." }));
   }
   $("#head").replaceChildren(...rows);
@@ -253,24 +238,22 @@ function answered(q) {
   return n === 0 ? title : n < q.asks.length ? `${title}, ${n} of ${q.asks.length} answered` : `${title}, answered`;
 }
 function pickStack(id) {
-  S.stack = id; S.off.clear(); S.offGroups.clear(); S.original = false; render();
+  S.stack = id; S.off.clear(); S.pickOff = false; S.original = false; render();
   const first = tracks()[0]?.stem; if (first) goWhereItPlays(first);
 }
 function laneNode(l) {
   if (l.title) return el("div", { className: "part-title", textContent: l.title });
-  const g = l.group, t = l.track ?? (l.many ? null : g.tracks[0]), s = t?.stem, id = l.track ? s.id : l.key;
+  const g = l.group, t = l.track ?? (l.many ? null : g.tracks[0]), s = t?.stem, id = l.many ? l.key : s.id;
   const about = s ? [s.detail, `Made by: ${s.how}`, l.counts?.length ? COUNT_HELP : ""].filter(Boolean).join("\n") : "";
-  const pick = l.many
-    ? el("button", { className: "pick", title: [l.shut ? "Show the tracks" : "Hide the tracks. They keep playing.", l.key === "guitar" && S.view !== "compare" ? S.song.guitar_split ?? "" : ""].filter(Boolean).join("\n"), aria: { expanded: !l.shut }, onclick: () => fold(g) })
-    : el("button", { className: "pick", title: `${l.version ? "Play this version." : "Hear only this. Click again to bring everything back."}\n${about}`, onclick: () => { if (l.version) { pickVersion(t); goWhereItPlays(s); } else hearOnly(t); } });
-  pick.append(el("b", { textContent: l.name }), l.many ? el("span", { textContent: l.key === S.families[0] && S.view === "compare" ? "one at a time" : `${g.tracks.length} tracks` }) : l.sub ? el("span", { textContent: l.sub }) : "");
-  const names = el("div", { className: "names" }, pick);
+  const only = "Click to hear only this. Click again to bring everything back.";
+  const pick = el("button", { className: "pick", title: l.version ? `Play this version.\n${about}` : [only, about, l.many && l.key === "guitar" && S.view !== "compare" ? S.song.guitar_split : ""].filter(Boolean).join("\n"),
+    onclick: () => { if (l.version) { pickVersion(t); goWhereItPlays(s); } else hearOnly(g ? g.tracks : [t]); } },
+    el("b", { textContent: l.name }), l.many ? el("span", { textContent: g.tracks[0].version ? "one at a time" : `${g.tracks.length} tracks` }) : l.sub ? el("span", { textContent: l.sub }) : null);
+  const names = el("div", { className: "names" }, l.many ? el("button", { className: "fold", title: l.shut ? "Show the tracks" : "Hide the tracks. They keep playing.", aria: { expanded: !l.shut, label: `${l.name} tracks` }, onclick: () => fold(g) }) : null, pick);
   if (!l.version) {
-    const near = g ? "the other groups" : `the other tracks in ${groupOf(t).name}`;
     const level = v => { S.vol[id] = v; engine.setGains(gains()); };
-    const m = el("button", { className: "ms", textContent: "Mute", title: `Turn ${l.name} off or on`, aria: { label: `Mute ${l.name}` }, onclick: () => g ? toggleMuteGroup(g) : toggleMuteTrack(t) }); m.dataset.m = "";
-    const o = el("button", { className: "ms", textContent: "Solo", title: `Silence ${near}. Click again to bring them back.${g ? "" : " Other groups stay as they are."}`, aria: { label: `Solo ${l.name}` }, onclick: () => g ? toggleSoloGroup(g) : toggleSoloTrack(t) }); o.dataset.s = "";
-    names.append(el("input", { className: "vol", type: "range", min: 0, max: 1.5, step: 0.05, value: S.vol[id] ?? 1, title: "Volume. Double-click to reset.", aria: { label: `${l.name} volume` }, oninput: e => level(+e.target.value), ondblclick: e => { e.target.value = 1; level(1); } }), m, o);
+    const sound = el("button", { className: "sound", title: `Turn ${l.name} on or off`, onclick: () => g ? toggleGroup(g) : toggleTrack(t) }); sound.dataset.sound = "";
+    names.append(el("input", { className: "vol", type: "range", min: 0, max: 1.5, step: 0.05, value: S.vol[id] ?? 1, title: "Volume. Double-click to reset.", aria: { label: `${l.name} volume` }, oninput: e => level(+e.target.value), ondblclick: e => { e.target.value = 1; level(1); } }), sound);
   }
   const row = el("div", { className: `lane${l.many ? " group" : ""}${l.shut ? " shut" : ""}${l.track ? " child" : ""}` }, names);
   row.style.setProperty("--c", `var(--${l.key})`);
@@ -284,7 +267,7 @@ function render() {
   for (const l of lanes) { l.box = laneNode(l); if (!l.title) l.node = l.box; }
   const quiet = S.view === "parts" ? S.song.stems.filter(s => s.stack === S.stack && s.silent).length : 0;
   const extra = S.view === "compare" && versions().some(worthHearing) ? versions().length - versions().filter(worthHearing).length : 0;
-  const more = (text, act) => el("button", { className: "more", textContent: text, onclick: () => { act(); render(); } });
+  const more = (text, act) => el("button", { className: "more", textContent: text, onclick: () => { const mute = groups.filter(g => stateOf(g) === "off").map(g => g.key); act(); render(); set(tracks().filter(t => !t.version && mute.includes(t.key)), false); refresh(); } });
   const boxes = lanes.map(l => l.box);
   if (extra && !lanes[0].shut) boxes.splice(lanes.findLastIndex(l => l.version) + 1, 0, more(S.moreVersions ? "Show only the main versions" : `Show ${extra} more experiment${extra > 1 ? "s" : ""}`, () => { S.moreVersions = !S.moreVersions; }));
   if (quiet) boxes.push(more(S.showSilent ? "Hide almost silent tracks" : `Show ${quiet} almost silent track${quiet > 1 ? "s" : ""}`, () => { S.showSilent = !S.showSilent; }));
@@ -392,7 +375,7 @@ function showTransport() {
   const span = S.question?.span, moved = span && S.loop && (Math.abs(S.loop.a - span[0]) > 0.05 || Math.abs(S.loop.b - span[1]) > 0.05);
   $("#reset").hidden = !moved; if (moved) $("#reset").textContent = `Back to ${clock(span[0])} to ${clock(span[1])}`;
   if (engine.error) hint(engine.error, true);
-  else hint(`Space plays, ${arrowGroup() ? `↑ ↓ switches track in ${arrowGroup().name}, ` : ""}Esc plays everything, O is the original, drag to loop`);
+  else hint(`Space plays, ${arrowGroup() ? `↑ ↓ plays one track at a time in ${arrowGroup().name}, ` : ""}Esc plays everything, O is the original, drag to loop`);
 }
 
 // ---- input ----
@@ -486,18 +469,18 @@ async function open(id, question = null) {
     } catch (e) { if (turn === opening) $("#lanes").replaceChildren(el("p", { className: "wait", textContent: `Couldn't open ${title}: ${e.message}` })); return; }
     engine.setSong(S.song); peaks = new Map(); merged.clear();
     Object.assign(S, { stack: S.song.stacks[0].id, view: "parts", pick: null, vol: {}, loop: null, loopOn: false, at: null, view0: 0, view1: S.song.frames / S.song.sr, moreVersions: false });
-    S.off.clear(); S.offGroups.clear();
+    S.off.clear(); S.pickOff = false;
   }
   const gone = question?.tracks.some(t => !stem(t));   // replaced on disk since the page was loaded
   if (gone) question = null;
   const reset = question || S.view === "check";
-  if (reset) { S.view = question ? "check" : "parts"; S.off.clear(); S.offGroups.clear(); S.at = null; }
+  if (reset) { S.view = question ? "check" : "parts"; S.off.clear(); S.pickOff = false; S.at = null; }
   S.question = question; S.original = false;
   renderLibrary(); render(); setView(S.view0, S.view1);
   if (question) {   // start with the groups it is about, unfolded, and the rest one click away
     const about = new Set(question.tracks.map(t => stem(t).family));
     for (const k of about) S.closed.delete(k);
-    S.offGroups = new Set(groups.filter(g => !about.has(g.key)).map(g => g.key)); S.at = [...about][0]; render();
+    S.at = [...about][0]; render(); set(groups.filter(g => !about.has(g.key)).flatMap(g => g.tracks), false); refresh();
   }
   if (question) { goMoment(...question.span); $("#score").scrollTop = 0; }
   if (gone) hint("The tracks for this check are being replaced. Reload the page in a minute.", true);
