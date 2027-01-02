@@ -73,3 +73,20 @@ def test_guitar_counts():
     assert library._counts("2+", 10.0) == [[0.0, 10.0, "2+"]]
     assert library._counts([[5, 9, "3+"], [0, 5, 1], [9, 3, "1"], [1, 2, "many"], "x", None], 10.0) == [[0.0, 5.0, "1"], [5.0, 9.0, "3+"]]
     assert library._counts(None, 10.0) == [] and library._counts({"a": 1}, 10.0) == []
+
+
+def test_excerpt_stands_in_until_the_whole_song_is_written(tmp_path, monkeypatch):
+    monkeypatch.setattr(library, "BENCH", tmp_path)
+    song, run = tmp_path / "dashi", "bsrofo_sw-guitar_deformer_s"
+    for d in (run, f"{run}_65-105"):
+        (song / d).mkdir(parents=True)
+    noise = np.random.default_rng(0).uniform(-0.5, 0.5, (80000, 2))
+    sf.write(song / "mix.flac", noise, 8000)
+    sf.write(song / f"{run}_65-105" / "ac_guitar.flac", noise, 8000)
+    whole = song / run / "ac_guitar.flac"
+    sf.write(whole, noise, 8000)
+    data = whole.read_bytes()
+    whole.write_bytes(data[:100_000])
+    assert library._bench_song("dashi").stems[0].info["ranges"][0][0] == 65
+    whole.write_bytes(data)
+    assert library._bench_song("dashi").stems[0].info["ranges"][0][0] == 0

@@ -142,9 +142,10 @@ class Song:
 
 
 def _readable(path):
-    """False for a file that is still being written, so one unfinished stem doesn't hide every song."""
+    """False for a file that is missing or still being written, so one unfinished stem doesn't hide every song."""
     try:
-        return sf.info(path).frames > 0
+        with sf.SoundFile(path) as f:  # the last sample is only there once the whole file is
+            return f.frames > 0 and f.seek(f.frames - 1) >= 0 and len(f.read(1)) == 1
     except sf.LibsndfileError:
         return False
 
@@ -195,13 +196,13 @@ def _bench_song(key):
     for name in sorted(runs):
         m = re.fullmatch(r"(.+?)(?:_(\d+)-(\d+))?", name)
         run, start = m[1], int(m[2] or 0)
-        # Skip excerpts of a run that also exists for the whole song, and runs that are not in the table.
-        if run not in RUNS or (m[2] and run in runs):
+        if run not in RUNS:
             continue
         if m[2] and (start, int(m[3])) not in {(a, b) for a, b, _ in moments}:
             continue
         for f in (d / name).glob("*.flac"):
-            if not _readable(f):
+            # Skip excerpts of a part that also exists for the whole song.
+            if not _readable(f) or (m[2] and _readable(d / run / f.name)):
                 continue
             found.setdefault((run, f.stem), []).append((f, start))
     notes = d / "sw_guitars" / "guitars.json"

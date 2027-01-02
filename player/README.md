@@ -9,20 +9,22 @@ uv run player/server.py
 It opens http://localhost:8765. `uv` installs the two dependencies (numpy, soundfile) on first run. It only accepts
 connections from this Mac, and there is no build step: edit a file in `static/` and reload the page.
 
-**Arrangement** plays all parts of one separation stack. `Solo` plays only that part. `Solo + band` on a guitar row plays that guitar with every part that isn't a guitar. `Mute` turns a row off or on, so after a solo you can add
-parts back one by one. "Play all parts" brings everything back, "Split" to open drums, several guitars or the remainder into finer parts.
+**Arrangement** plays all parts of one separation stack. Tracks sit in instrument groups, taken
+from each stem's `family` in `library.py`, so new stems join a group without changes to the page. `Mute` silences a row. `Solo` silences
+its neighbours: on a group, the other groups; on a track, the other tracks in its group. So one guitar with the band is `Solo` on that
+guitar. Click a track's name to hear only that track, and "Play everything" to bring all of it back.
 **Compare versions** lines up different methods' versions of one instrument, recommended first; switching keeps your place.
-**Needs your ears** opens a question on the tracks it is about. In both, "With band" and "Without" play the rest of the song along.
+**Needs your ears** opens a question on the tracks it is about. It starts with those groups soloed.
 
 | Input | Does |
 |---|---|
 | Space | play / pause |
-| ↑ ↓ | hear the next part or version |
+| ↑ ↓ | solo the next track, or play the next version, in the group you last used |
 | ← → | back / forward 5 s |
 | O | switch to the original recording |
 | drag on the timeline | set a loop (L turns it on and off). Drag its edges, type its start and end, or pick a length to adjust it |
 | pinch, Ctrl or Cmd + scroll, `+` `-` | zoom (Z switches between the loop and the whole song); scroll sideways to move |
-| Esc | play all parts |
+| Esc | play everything |
 
 ## Where songs come from
 
