@@ -5,7 +5,8 @@ Two layouts are understood:
   data/<track-slug>/stems/<stem>.wav     output of `music-stem`
 Separate guitarists go in data/_bench/<song>/sw_guitars/: guitar_1.flac, guitar_2.flac, ... plus an optional
 guitar_rest.flac for sound that belongs to no single guitar, and an optional guitars.json with a short description
-per row, e.g. {"guitar_1": "clean, mostly on the left"}, and "about" for how the split was made. Without that folder a song has one guitar row.
+per row, e.g. {"guitar_1": "clean, mostly on the left"}, "about" for how the split was made,
+and "labels" to rename rows, e.g. {"labels": {"guitar_rest": "Other guitars (blended)"}}. Without that folder a song has one guitar row.
 Nothing here writes to those folders. Derived data goes to data/_player/.
 """
 import json
@@ -82,14 +83,14 @@ EARLY = "Early version of the split: it still relies mainly on stereo position."
 # A check is hidden while one of its tracks doesn't exist.
 QUESTIONS = [
     {"id": "nide-two-guitars", "song": "nide", "title": "Separate guitars",
-     "span": [160, 210], "tracks": ["nide/sw_guitars/guitar_1", "nide/sw_guitars/guitar_2", "nide/sw_guitars/guitar_rest"],
+     "span": [160, 210], "tracks": ["nide/sw_guitars/guitar_1"],
      "note": EARLY, "asks": [
-         {"id": "complete", "ask": "Does each numbered guitar track contain only one guitar?",
-          "answers": ["Yes, all of them", "Guitar 1 mixes two", "Guitar 2 mixes two", "More than one track does", "Can't tell"]},
-         {"id": "leftover", "ask": "Does the leftover track contain notes that belong to one of the guitars?",
+         {"id": "clean", "ask": "Is Guitar 1 one complete guitar, with nothing missing and nothing extra?",
+          "answers": ["Yes", "Notes are missing", "Another guitar leaks in", "Both problems", "Can't tell"]},
+         {"id": "spread", "ask": "Is the same guitar spread over more than one track?",
           "answers": ["No", "A few", "Many", "Can't tell"]}]},
     {"id": "chuang-one-or-two", "song": "chuang", "title": "Two parts or one doubled",
-     "span": [90, 135], "tracks": ["chuang/sw_guitars/guitar_1", "chuang/sw_guitars/guitar_2", "chuang/sw_guitars/guitar_rest"],
+     "span": [90, 135], "tracks": ["chuang/sw_guitars/guitar_1"],
      "note": EARLY, "asks": [
          {"id": "parts", "ask": "Are Guitar 1 and Guitar 2 two different parts, or one part played twice?",
           "answers": ["Two different parts", "One part played twice", "Can't tell"]}]},
@@ -103,18 +104,17 @@ QUESTIONS = [
 
 
 def questions(stems):
-    """The checks whose tracks exist. Guitars found later (guitar_3, ...) join the checks about separate guitars."""
+    """The checks whose tracks exist. A check on sw_guitars covers whatever guitar tracks that song has now."""
     out = []
     for q in QUESTIONS:
-        if not all(t in stems for t in q["tracks"]):
-            continue
         folder = q["tracks"][0].rpartition("/")[0]
-        found = [i for i in stems if i.startswith(f"{folder}/guitar_") and i.rpartition("_")[2].isdigit()]
         if folder.endswith("/sw_guitars"):
-            extra = sorted(set(found) - set(q["tracks"]), key=lambda i: int(i.rpartition("_")[2]))
-            rest = [t for t in q["tracks"] if t.endswith("_rest")]
-            q = {**q, "tracks": [t for t in q["tracks"] if t not in rest] + extra + rest}
-        out.append(q)
+            number = lambda i: int(n) if (n := i.rpartition("_")[2]).isdigit() else 999  # guitar_rest goes last
+            tracks = sorted((i for i in stems if i.startswith(f"{folder}/guitar_")), key=number)
+            if len(tracks) > 1:
+                out.append({**q, "tracks": tracks})
+        elif all(t in stems for t in q["tracks"]):
+            out.append(q)
     return out
 
 
@@ -188,13 +188,19 @@ def _bench_song(key):
         notes = json.loads(notes.read_text())
     except (OSError, ValueError):  # missing, or being written right now
         notes = {}
+    if not isinstance(notes, dict):
+        notes = {}
+    labels = notes["labels"] if isinstance(notes.get("labels"), dict) else {}
     stems = []
     for (run, part), files in found.items():
         stack, parent, how = RUNS[run]
         extra = {"stack": stack, "parent": parent, "how": how}
         if run == "sw_guitars":
             extra["detail"] = str(notes.get(part, ""))
+            named = str(labels.get(part, ""))
         label, family = PARTS.get(part, (part, "other"))
+        if run == "sw_guitars" and named:
+            extra["label"] = named
         if parent == "other" and family in ("vocals", "drums", "bass", "guitar"):
             extra["label"] = f"{label}, leftover"
         # bench stems are stored 6 dB down, hence the gain of 2
