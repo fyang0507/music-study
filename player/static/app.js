@@ -37,11 +37,12 @@ function buildLanes() {
     }
     return out;
   }
-  const mine = all.filter(s => s.stack === S.stack && visible(s));
-  for (const s of mine.filter(s => !s.parent)) {
+  const mine = all.filter(s => s.stack === S.stack && visible(s)), focus = S.question?.focus;
+  const tops = mine.filter(s => !s.parent).sort((a, b) => (b.part === focus) - (a.part === focus));   // what a check is about comes first
+  for (const s of tops) {
     const kids = mine.filter(k => k.parent === s.part);
     const open = kids.length && S.split.has(s.part);
-    out.push({ stem: s, name: s.label, sub: open ? "" : quietest(s), group: open, kids, splittable: kids.length > 0 });
+    out.push({ stem: s, name: s.label, sub: open && s.part === "guitar" ? "early split, mostly by stereo position" : open ? "" : quietest(s), group: open, kids, splittable: kids.length > 0 });
     if (open) for (const k of kids) out.push({ stem: k, name: k.label, sub: quietest(k), child: true, up: s.id });
   }
   return out;
@@ -136,7 +137,7 @@ function renderLibrary() {
     ...index.songs.map(s => el("button", { className: "song", aria: { current: now === s.id && !S.question }, onclick: () => open(s.id) }, el("b", { textContent: s.title }), el("span", { textContent: s.artist }))),
     index.questions.length ? el("h2", { textContent: "Needs your ears" }) : "",
     ...index.questions.map(q => el("button", { className: "question", aria: { current: S.question?.id === q.id }, onclick: () => open(q.song, q) },
-      el("b", { textContent: q.title }), el("span", { textContent: index.verdicts[q.id] ? `You said: ${index.verdicts[q.id].verdict.toLowerCase()}` : index.songs.find(s => s.id === q.song).title }))));
+      el("b", { textContent: q.title }), el("span", { textContent: answered(q) }))));
 }
 function tabs(items, isOn, pick, label) {
   return el("div", { className: "tabs", role: "group", aria: { label } }, ...items.map(([id, text]) => el("button", { textContent: text, aria: { pressed: isOn(id) }, onclick: () => pick(id) })));
@@ -156,18 +157,23 @@ function renderHead() {
   $("#head").replaceChildren(...rows);
 }
 function askBox(q) {
-  const v = index.verdicts[q.id] ?? { verdict: "", note: "" };
-  const note = el("input", { value: v.note, placeholder: "What did you notice? (optional)", aria: { label: "Note" } });
-  const save = async verdict => {
+  const saved = index.verdicts[q.id] ?? { answers: {}, note: "" };
+  const note = el("input", { value: saved.note, placeholder: "What did you notice? (optional)", aria: { label: "Note" } });
+  const save = async answers => {
     try {
-      const r = await fetch("/api/verdict", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: q.id, verdict, note: note.value }) });
+      const r = await fetch("/api/verdict", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: q.id, answers, note: note.value }) });
       if (!r.ok) throw new Error((await r.json()).error);
-      index.verdicts = await r.json(); renderLibrary(); renderHead();
+      index.verdicts = await r.json(); renderLibrary(); if (S.question === q) renderHead();
     } catch (e) { hint(`Your answer wasn't saved: ${e.message}`, true); }
   };
-  note.onchange = () => { if (v.verdict) save(v.verdict); };
-  return el("div", { id: "ask" }, el("p", { textContent: q.ask }),
-    el("div", { className: "row" }, ...["Good enough", "Partly", "Not usable"].map(t => el("button", { textContent: t, aria: { pressed: v.verdict === t }, onclick: () => save(t) })), note));
+  note.onchange = () => save(saved.answers);
+  return el("div", { id: "ask" }, ...q.asks.flatMap(a => [el("p", { textContent: a.ask }),
+    el("div", { className: "row" }, ...a.answers.map(t => el("button", { textContent: t, aria: { pressed: saved.answers[a.id] === t }, onclick: () => save({ ...saved.answers, [a.id]: t }) })))]),
+    note, q.note ? el("span", { className: "note", textContent: q.note }) : null);
+}
+function answered(q) {
+  const n = Object.keys(index.verdicts[q.id]?.answers ?? {}).length, title = index.songs.find(s => s.id === q.song).title;
+  return n === 0 ? title : n < q.asks.length ? `${title}, ${n} of ${q.asks.length} answered` : `${title}, answered`;
 }
 function pickStack(id) {
   S.stack = id; S.solo.clear(); S.mute.clear(); S.original = false; render();
@@ -176,7 +182,7 @@ function pickStack(id) {
 function laneNode(l) {
   if (l.title) return el("div", { className: "part-title", textContent: l.title });
   const id = l.stem.id, cmp = S.view === "compare";
-  const pick = el("button", { className: "pick", title: cmp ? l.name : `Hear only this. Click again to bring the others back. Made by: ${l.stem.how}`, onclick: () => { hearOnly(id); if (cmp) goWhereItPlays(l.stem); } },
+  const pick = el("button", { className: "pick", title: cmp ? l.name : `Hear only this. Click again to bring the others back.${l.stem.detail ? `\n${l.stem.detail}` : ""}\nMade by: ${l.stem.how}`, onclick: () => { hearOnly(id); if (cmp) goWhereItPlays(l.stem); } },
     el("b", { textContent: l.name }), l.sub ? el("span", { textContent: l.sub }) : null);
   const names = el("div", { className: "names" }, pick);
   if (l.splittable) names.append(el("button", { className: "split", textContent: l.group ? "Merge" : `Split in ${l.kids.length}`, onclick: () => { for (const x of [l.stem, ...l.kids]) { S.solo.delete(x.id); S.mute.delete(x.id); } S.split.has(l.stem.part) ? S.split.delete(l.stem.part) : S.split.add(l.stem.part); render(); } }));
@@ -327,11 +333,15 @@ async function open(id, question = null) {
     Object.assign(S, { stack: S.song.stacks[0].id, view: "parts", pick: null, vol: {}, loop: null, loopOn: false, zoomed: false });
     S.solo.clear(); S.mute.clear();
   }
-  if (S.question && !question) S.view = "parts";   // leaving a question for the song itself
+  if (S.question && !question) { S.view = "parts"; S.solo.clear(); }   // leaving a check for the song itself
   S.question = question; S.original = false;
-  if (question) { S.view = "compare"; S.families = question.families; S.pick = question.start; }
+  if (question?.view === "compare") Object.assign(S, { view: "compare", families: question.families, pick: question.start });
+  if (question?.view === "parts") {
+    const top = S.song.stems.find(s => s.part === question.focus && s.stack === "rec" && !s.parent);
+    S.view = "parts"; S.stack = "rec"; S.split.add(question.focus); S.mute.clear(); S.solo = new Set([top.id]);
+  }
   renderLibrary(); render(); setView();
-  if (question) { const m = S.song.moments[question.moment]; goMoment(m.start, m.end); }
+  if (question) { goMoment(...question.span); $("#score").scrollTop = 0; }
 }
 window.player = { S, engine };  // handy in the browser console
 try {

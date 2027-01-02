@@ -38,7 +38,7 @@ main { display: flex; flex-direction: column; min-width: 0; }
 #ask .row { gap: 8px; }
 #ask .row button { border: 1px solid var(--line); border-radius: 6px; padding: 4px 12px; }
 #ask .row button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
-#ask input { flex: 1 1 220px; min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; background: #fff; }
+#ask input { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; background: #fff; }
 
 /* Score */
 #score { position: relative; flex: 1; min-height: 0; overflow-y: auto; background: var(--sheet); border-top: 1px solid var(--line); scrollbar-width: none; }
@@ -52,6 +52,7 @@ main { display: flex; flex-direction: column; min-width: 0; }
 .moment:hover { text-decoration: underline; text-underline-offset: 2px; }
 .lane { display: grid; grid-template: minmax(0, 1fr) / var(--names) minmax(0, 1fr); border-bottom: 1px solid #e6ecef; height: 48px; }
 .lane.group { height: 32px; background: #f1f5f7; }
+.lane.group:has(.pick span) { height: 46px; }
 .lane .names { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 0; border-left: 5px solid var(--c); min-width: 0; }
 .lane.child .names { padding-left: 14px; }
 .lane .pick { flex: 1; min-width: 0; align-self: stretch; padding-left: 10px; }

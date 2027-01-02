@@ -33,7 +33,7 @@ PARTS = {
     "bass": ("Bass", "bass"),
     "guitar": ("Guitar", "guitar"), 
     "L": ("Left side of the guitar track", "guitar"), "R": ("Right side of the guitar track", "guitar"),
-    "C": ("Middle of the guitar track", "guitar"), "guitar_rest": ("Guitar, unassigned", "guitar"),
+    "C": ("Middle of the guitar track", "guitar"), "guitar_rest": ("Leftover guitar sound", "guitar"),
     "ac_guitar": ("Acoustic guitar", "guitar"), "acoustic_guitar": ("Acoustic guitar", "guitar"),
     "e_guitar": ("Electric guitar", "guitar"), "electric_guitar": ("Electric guitar", "guitar"),
     "lead_electric_guitar": ("Lead guitar", "guitar"), "rhythm_electric_guitar": ("Rhythm guitar", "guitar"),
@@ -49,7 +49,7 @@ ORDER = list(PARTS)
 RUNS = {
     "bsrofo_sw": ("rec", None, "BS-RoFormer SW"),
     "sw_drumsep": ("rec", "drums", "SW drums, then drumsep"),
-    "sw_guitars": ("rec", "guitar", "SW guitar, split by player"),
+    "sw_guitars": ("rec", "guitar", "SW guitar, early split into players, mostly by stereo position"),
     # A stereo side is not a guitarist, so this one is only offered under Compare versions.
     "sw_guitar_pan": (None, None, "SW guitar, split by stereo position"),
     "bsrofo_sw-other_deformer_s": ("rec", "other", "SW remainder, then DeFormer-S"),
@@ -79,17 +79,27 @@ BENCH_SONGS = {
     "chuang": ("床", "草东没有派对", [(110, 150, "Full band")]),
     "dingxi": ("定西", "李志", [(20, 60, "Orchestral intro"), (270, 310, "Full band with orchestra")]),
 }
+USABLE = ["Good enough", "Partly", "Not usable"]
+EARLY = "Early version of the split: it still relies mainly on stereo position."
+# Listening checks. "compare" opens Compare versions on some instruments; "parts" opens Arrangement with one
+# instrument on top and soloed. span is the loop in seconds. A check is hidden while its start track doesn't exist.
 QUESTIONS = [
-    {"id": "guitars-type", "song": "dashi", "moment": 0, "families": ["guitar"], "title": "Acoustic and electric guitar",
-     "ask": "Can you follow the acoustic and the electric guitar separately?",
-     "labels": ["Acoustic guitar", "Electric guitar"],
-     "start": "dashi/bsrofo_sw-guitar_deformer_s/ac_guitar"},
-    {"id": "guitars-pan", "song": "nide", "moment": 0, "families": ["guitar"], "title": "Two electric guitars",
-     "ask": "Does each side of the guitar track hold one guitar's complete part?",
-     "labels": [PARTS["L"][0], PARTS["R"][0]], "start": "nide/sw_guitar_pan/L"},
-    {"id": "orchestra", "song": "dingxi", "moment": 0, "families": ["strings", "winds"], "title": "Strings and winds",
-     "ask": "Is the orchestra separated well enough to study how it is arranged?",
-     "start": "dingxi/bsrofo_sw-other_deformer_s/strings"},
+    {"id": "nide-two-guitars", "song": "nide", "title": "Guitar 1 and Guitar 2", "view": "parts", "focus": "guitar",
+     "span": [160, 210], "start": "nide/sw_guitars/guitar_1", "note": EARLY, "asks": [
+         {"id": "complete", "ask": "Do Guitar 1 and Guitar 2 each sound like one complete guitar?",
+          "answers": ["Both do", "Only Guitar 1", "Only Guitar 2", "Neither", "Can't tell"]},
+         {"id": "leftover", "ask": "Does the leftover track contain notes that belong to either guitar?",
+          "answers": ["No", "A few", "Many", "Can't tell"]}]},
+    {"id": "chuang-one-or-two", "song": "chuang", "title": "Two parts or one doubled", "view": "parts", "focus": "guitar",
+     "span": [90, 135], "start": "chuang/sw_guitars/guitar_1", "note": EARLY, "asks": [
+         {"id": "parts", "ask": "Are Guitar 1 and Guitar 2 two different parts, or one part played twice?",
+          "answers": ["Two different parts", "One part played twice", "Can't tell"]}]},
+    {"id": "guitars-type", "song": "dashi", "title": "Acoustic and electric guitar", "view": "compare", "families": ["guitar"],
+     "span": [65, 105], "start": "dashi/bsrofo_sw-guitar_deformer_s/ac_guitar", "labels": ["Acoustic guitar", "Electric guitar"],
+     "asks": [{"id": "usable", "ask": "Can you follow the acoustic and the electric guitar separately?", "answers": USABLE}]},
+    {"id": "orchestra", "song": "dingxi", "title": "Strings and winds", "view": "compare", "families": ["strings", "winds"],
+     "span": [20, 60], "start": "dingxi/bsrofo_sw-other_deformer_s/strings",
+     "asks": [{"id": "usable", "ask": "Is the orchestra separated well enough to study how it is arranged?", "answers": USABLE}]},
 ]
 
 

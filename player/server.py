@@ -8,7 +8,7 @@ GET  /api/songs          list of songs and listening questions
 GET  /api/song?id=       everything about one song
 GET  /api/peaks?id=      waveform of one stem
 GET  /api/pcm?id=&start=&frames=   a slice of audio
-POST /api/verdict        {"id", "verdict", "note"} -> data/_player/verdicts.json
+POST /api/verdict        {"id", "answers": {ask: answer}, "note"} -> data/_player/verdicts.json
 """
 import argparse
 import json
@@ -85,7 +85,7 @@ class Handler(SimpleHTTPRequestHandler):
                         load_library()  # so reloading the page picks up new tracks
                         verdicts = load_verdicts()
                     self.reply({"songs": [{"id": s.id, **s.meta} for s in SONGS.values()], "verdicts": verdicts,
-                                "questions": [x for x in library.QUESTIONS if x["song"] in SONGS]})
+                                "questions": [x for x in library.QUESTIONS if x["start"] in STEMS]})
                 case "/api/song":
                     self.reply(library.describe(SONGS[q["id"]]))
                 case "/api/peaks":
@@ -108,10 +108,12 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply({"error": "unknown address"}, code=404)
         try:
             d = json.loads(raw)
-            entry = {"verdict": str(d["verdict"]), "note": str(d.get("note", "")), "at": time.strftime("%Y-%m-%d %H:%M")}
-            if d["id"] not in {x["id"] for x in library.QUESTIONS}:
-                raise ValueError("unknown question")
-        except (ValueError, KeyError, TypeError) as e:
+            question = next(x for x in library.QUESTIONS if x["id"] == d["id"])
+            answers = {a["id"]: d["answers"][a["id"]] for a in question["asks"] if d["answers"].get(a["id"]) in a["answers"]}
+            entry = {"answers": answers, "note": str(d.get("note", "")), "at": time.strftime("%Y-%m-%d %H:%M")}
+        except StopIteration:
+            return self.reply({"error": "unknown question"}, code=400)
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
             return self.reply({"error": str(e)}, code=400)
         with LOCK:
             verdicts = load_verdicts() | {d["id"]: entry}
