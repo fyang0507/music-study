@@ -81,12 +81,12 @@ EARLY = "Early version of the split: it still relies mainly on stereo position."
 # Listening checks. Each opens a loop (span, in seconds) with only its tracks on top and the rest of the band below.
 # A check is hidden while one of its tracks doesn't exist.
 QUESTIONS = [
-    {"id": "nide-two-guitars", "song": "nide", "title": "Guitar 1 and Guitar 2",
+    {"id": "nide-two-guitars", "song": "nide", "title": "Separate guitars",
      "span": [160, 210], "tracks": ["nide/sw_guitars/guitar_1", "nide/sw_guitars/guitar_2", "nide/sw_guitars/guitar_rest"],
      "note": EARLY, "asks": [
-         {"id": "complete", "ask": "Do Guitar 1 and Guitar 2 each sound like one complete guitar?",
-          "answers": ["Both do", "Only Guitar 1", "Only Guitar 2", "Neither", "Can't tell"]},
-         {"id": "leftover", "ask": "Does the leftover track contain notes that belong to either guitar?",
+         {"id": "complete", "ask": "Does each numbered guitar track contain only one guitar?",
+          "answers": ["Yes, all of them", "Guitar 1 mixes two", "Guitar 2 mixes two", "More than one track does", "Can't tell"]},
+         {"id": "leftover", "ask": "Does the leftover track contain notes that belong to one of the guitars?",
           "answers": ["No", "A few", "Many", "Can't tell"]}]},
     {"id": "chuang-one-or-two", "song": "chuang", "title": "Two parts or one doubled",
      "span": [90, 135], "tracks": ["chuang/sw_guitars/guitar_1", "chuang/sw_guitars/guitar_2", "chuang/sw_guitars/guitar_rest"],
@@ -100,6 +100,22 @@ QUESTIONS = [
      "span": [20, 60], "tracks": ["dingxi/bsrofo_sw-other_deformer_s/strings", "dingxi/bsrofo_sw-other_deformer_s/wind"],
      "asks": [{"id": "usable", "ask": "Is the orchestra separated well enough to study how it is arranged?", "answers": USABLE}]},
 ]
+
+
+def questions(stems):
+    """The checks whose tracks exist. Guitars found later (guitar_3, ...) join the checks about separate guitars."""
+    out = []
+    for q in QUESTIONS:
+        if not all(t in stems for t in q["tracks"]):
+            continue
+        folder = q["tracks"][0].rpartition("/")[0]
+        found = [i for i in stems if i.startswith(f"{folder}/guitar_") and i.rpartition("_")[2].isdigit()]
+        if folder.endswith("/sw_guitars"):
+            extra = sorted(set(found) - set(q["tracks"]), key=lambda i: int(i.rpartition("_")[2]))
+            rest = [t for t in q["tracks"] if t.endswith("_rest")]
+            q = {**q, "tracks": [t for t in q["tracks"] if t not in rest] + extra + rest}
+        out.append(q)
+    return out
 
 
 @dataclass

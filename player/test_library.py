@@ -48,3 +48,9 @@ def test_truncated_audio_is_left_out(tmp_path, monkeypatch):
     cut = song / "sw_guitars" / "guitar_2.flac"
     cut.write_bytes(cut.read_bytes()[:100_000])
     assert [s["label"] for s in library.describe(library._bench_song("dashi"))["stems"]] == ["Guitar 1"]
+
+
+def test_a_third_guitar_joins_the_check():
+    ids = [f"nide/sw_guitars/guitar_{n}" for n in ("1", "10", "2", "3", "rest")]
+    [q] = library.questions(ids)
+    assert [t.rpartition("_")[2] for t in q["tracks"]] == ["1", "2", "3", "10", "rest"]
