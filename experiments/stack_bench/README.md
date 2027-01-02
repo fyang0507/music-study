@@ -10,7 +10,8 @@ Recommended stack:
 3. `run_guitars.py <song> --write`: one track per guitar, CPU only, about 30 to 85 s a song while another model is running.
    It splits only sections where two guitars are clearly apart. Unclear sections stay whole in `guitar_rest`, and wide
    distorted sections go whole to `guitar_3`, which may hold several guitars. Songs without clear pairs keep one track.
-   Two guitars at the same position can't be split, and a third one hidden in a split section leaks into both tracks.
+   Then `guitar_counts.py <song>` writes minimum counts (1+, 2+): one position never proves one guitar.
+   Two similar guitars at the same position can't be split, and a third one hidden in a split section leaks into both tracks.
 4. On demand, `run_deformer.py s --input-stem bsrofo_sw/other <song>`: strings / wind. 2.8x to 6x, silent windows are skipped.
 
 | Script | Does |
