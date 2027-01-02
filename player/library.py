@@ -78,22 +78,25 @@ BENCH_SONGS = {
     "dingxi": ("定西", "李志", [(20, 60, "Orchestral intro"), (270, 310, "Full band with orchestra")]),
 }
 USABLE = ["Good enough", "Partly", "Not usable"]
-EARLY = "Early version of the split: it still relies mainly on stereo position."
+SPLIT = "A guitar row is silent where the guitars couldn't be told apart. They are all in the blended row there."
 # Listening checks. Each opens a loop (span, in seconds) with only its tracks on top and the rest of the band below.
 # A check is hidden while one of its tracks doesn't exist.
 QUESTIONS = [
-    {"id": "nide-two-guitars", "song": "nide", "title": "Separate guitars",
-     "span": [160, 210], "tracks": ["nide/sw_guitars/guitar_1"],
-     "note": EARLY, "asks": [
-         {"id": "clean", "ask": "Is Guitar 1 one complete guitar, with nothing missing and nothing extra?",
-          "answers": ["Yes", "Notes are missing", "Another guitar leaks in", "Both problems", "Can't tell"]},
-         {"id": "spread", "ask": "Is the same guitar spread over more than one track?",
-          "answers": ["No", "A few", "Many", "Can't tell"]}]},
+    {"id": "nide-split", "song": "nide", "title": "Guitar 1 and Guitar 2",
+     "span": [165, 207], "tracks": ["nide/sw_guitars/guitar_1"], "note": SPLIT, "asks": [
+         {"id": "clean", "ask": "Do Guitar 1 and Guitar 2 each sound like one complete guitar?",
+          "answers": ["Both do", "Only Guitar 1", "Only Guitar 2", "Neither", "Can't tell"]},
+         {"id": "third", "ask": "Do you hear a third guitar in this section?",
+          "answers": ["No", "In Guitar 1", "In Guitar 2", "In both", "Can't tell"]}]},
+    {"id": "nide-chord", "song": "nide", "title": "The distorted sound at 2:40",
+     "span": [158, 172], "tracks": ["nide/sw_guitars/guitar_1"], "asks": [
+         {"id": "who", "ask": "Who plays the distorted sound at 2:40?",
+          "answers": ["A third guitar", "Guitar 1 and Guitar 2 together", "All three together", "Can't tell"]}]},
     {"id": "chuang-one-or-two", "song": "chuang", "title": "Two parts or one doubled",
      "span": [90, 135], "tracks": ["chuang/sw_guitars/guitar_1"],
-     "note": EARLY, "asks": [
-         {"id": "parts", "ask": "Are Guitar 1 and Guitar 2 two different parts, or one part played twice?",
-          "answers": ["Two different parts", "One part played twice", "Can't tell"]}]},
+     "note": SPLIT, "asks": [
+         {"id": "parts", "ask": "Do the acoustic and electric guitars play two different parts, or the same part twice?",
+          "answers": ["Two different parts", "The same part twice", "Can't tell"]}]},
     {"id": "guitars-type", "song": "dashi", "title": "Acoustic and electric guitar",
      "span": [65, 105], "tracks": ["dashi/bsrofo_sw-guitar_deformer_s/ac_guitar", "dashi/bsrofo_sw-guitar_deformer_s/e_guitar"],
      "asks": [{"id": "usable", "ask": "Can you follow the acoustic and the electric guitar separately?", "answers": USABLE}]},

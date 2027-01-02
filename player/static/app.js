@@ -26,7 +26,9 @@ const engine = new Engine(showTransport);
 // ---- which lanes, and what is audible ----
 const stem = id => S.song.stems.find(s => s.id === id);
 const visible = s => S.showSilent || !s.silent;
-const brief = s => [s.detail.split(/[.;]/)[0], s.silent ? "almost silent" : ""].filter(Boolean).join(", ");
+// "Other guitars (blended)" becomes a name and a second line, so the part in brackets is never cut off.
+const nameOf = s => s.label.replace(/ \(.*\)$/, "");
+const subOf = s => [s.label.match(/ \((.*)\)$/)?.[1] ?? s.detail.split(/[.;]/)[0], s.silent ? "almost silent" : ""].filter(Boolean).join(", ");
 const leftover = s => s.label.includes("leftover");
 const inFocusView = () => S.view === "check" || S.view === "compare";
 
@@ -35,7 +37,7 @@ const inFocusView = () => S.view === "check" || S.view === "compare";
 function buildLanes() {
   if (S.view === "check") {
     const tracks = S.question.tracks.map(stem);
-    return [{ title: "Listen to these" }, ...tracks.map(s => ({ stem: s, name: s.label, sub: brief(s) || s.how, focus: true })), ...bandLanes(new Set(tracks.map(s => s.family)))];
+    return [{ title: "Listen to these" }, ...tracks.map(s => ({ stem: s, name: nameOf(s), sub: subOf(s) || s.how, focus: true })), ...bandLanes(new Set(tracks.map(s => s.family)))];
   }
   if (S.view === "compare") {
     const shown = S.moreVersions ? versions() : versions().filter(worthHearing), list = shown.length ? shown : versions(), out = [];
@@ -50,8 +52,8 @@ function buildLanes() {
   for (const s of mine.filter(s => !s.parent)) {
     const kids = mine.filter(k => k.parent === s.part);
     const open = kids.length && S.split.has(s.part);
-    out.push({ stem: s, name: s.label, sub: open && s.part === "guitar" ? S.song.guitar_split : open ? "" : brief(s), group: open, kids, splittable: kids.length > 0 });
-    if (open) for (const k of kids) out.push({ stem: k, name: k.label, sub: brief(k), child: true, up: s.id });
+    out.push({ stem: s, name: s.label, sub: open && s.part === "guitar" ? S.song.guitar_split : open ? "" : subOf(s), group: open, kids, splittable: kids.length > 0 });
+    if (open) for (const k of kids) out.push({ stem: k, name: nameOf(k), sub: subOf(k), child: true, up: s.id });
   }
   return out;
 }
