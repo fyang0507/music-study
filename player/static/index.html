@@ -12,6 +12,16 @@
 <nav id="library" aria-label="Songs"></nav>
 <main>
   <header id="head"></header>
+  <div id="range" role="group" aria-label="View and loop">
+    <div class="group"><span>View</span><button id="out" class="box" aria-label="Zoom out" title="Show more of the song (-)">−</button><button id="in" class="box" aria-label="Zoom in" title="Show less of the song, in more detail (+)">+</button><button id="whole" class="box">Whole song</button><button id="zoom" class="box" title="Fill the view with the loop">Fit loop</button></div>
+    <div class="group"><span>Loop</span>
+      <span class="time"><button data-nudge="a" data-by="-0.1" aria-label="Start 0.1 seconds earlier">−</button><input id="from-a" aria-label="Loop start" title="Type a time, or press the up and down arrows"><button data-nudge="a" data-by="0.1" aria-label="Start 0.1 seconds later">+</button></span>
+      to
+      <span class="time"><button data-nudge="b" data-by="-0.1" aria-label="End 0.1 seconds earlier">−</button><input id="from-b" aria-label="Loop end" title="Type a time, or press the up and down arrows"><button data-nudge="b" data-by="0.1" aria-label="End 0.1 seconds later">+</button></span>
+      <span id="length"></span></div>
+    <div class="group"><span>Length</span><div class="tabs"><button data-len="2">2 s</button><button data-len="5">5 s</button><button data-len="10">10 s</button><button data-len="20">20 s</button><button data-len="40">40 s</button></div><button id="reset" class="box" hidden></button></div>
+    <div id="overview" title="The whole song. Click or drag to move the view."><div id="mini-loop"></div><div id="window"></div><div id="here"></div></div>
+  </div>
   <section id="score" aria-label="Parts">
     <div id="ruler-row"><div id="corner"></div><div id="ruler"></div></div>
     <div id="lanes"></div>
@@ -23,7 +33,6 @@
   <div id="clock"><span id="now">0:00.0</span><span id="total"></span></div>
   <button id="original" class="toggle" title="Hear the untouched recording at the same spot (O)">Original</button>
   <button id="loop" class="toggle" title="Loop the highlighted range (L)">Loop</button>
-  <button id="zoom" class="toggle" title="Fill the view with the highlighted range (Z)">Zoom to loop</button>
   <label id="speed">Speed <input type="range" min="0.5" max="1" step="0.05" value="1" aria-label="Speed"><output>1.00×</output></label>
   <p id="hint"></p>
 </footer>

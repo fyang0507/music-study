@@ -80,7 +80,8 @@ BENCH_SONGS = {
     "dingxi": ("定西", "李志", [(20, 60, "Orchestral intro"), (270, 310, "Full band with orchestra")]),
 }
 USABLE = ["Good enough", "Partly", "Not usable"]
-SPLIT = "A guitar row is silent where the guitars couldn't be told apart. They are all in the blended row there."
+SPLIT = ("A guitar row is silent where the guitars couldn't be told apart. They are all in the blended row there. "
+         "1+ means at least one guitar, so there may be more. 2+ needs proof: two positions playing different notes.")
 # Listening checks. Each opens a loop (span, in seconds) with only its tracks on top and the rest of the band below.
 # A check is hidden while one of its tracks doesn't exist.
 QUESTIONS = [
@@ -220,6 +221,8 @@ def _bench_song(key):
             extra["detail"] = str(notes.get(part, ""))
             named = str(labels.get(part, ""))
             extra["counts"] = _counts(counts.get(part), mix.info["frames"] / mix.info["sr"])
+        elif (run, part) == ("bsrofo_sw", "guitar") and not any(r == "sw_guitars" for r, _ in found):
+            extra["counts"] = _counts("1+", mix.info["frames"] / mix.info["sr"])  # nobody has looked for more yet
         label, family = PARTS.get(part, (part, "other"))
         if run == "sw_guitars" and named:
             extra["label"] = named
