@@ -24,7 +24,7 @@ const engine = new Engine(showTransport);
 // ---- which lanes, and what is audible ----
 const stem = id => S.song.stems.find(s => s.id === id);
 const visible = s => S.showSilent || !s.silent;
-const quietest = s => s.silent ? "almost silent" : "";
+const quietest = s => [s.detail, s.silent ? "almost silent" : ""].filter(Boolean).join(", ");
 
 function buildLanes() {
   const out = [], all = S.song.stems;
@@ -33,7 +33,7 @@ function buildLanes() {
     const labels = [...new Set([...(S.question?.labels ?? []).filter(x => pool.some(s => s.label === x)), ...pool.map(s => s.label)])];
     for (const label of labels) {
       out.push({ title: label });
-      for (const s of pool.filter(x => x.label === label)) out.push({ stem: s, name: s.how, sub: s.silent ? "almost silent" : coverage(s) });
+      for (const s of pool.filter(x => x.label === label)) out.push({ stem: s, name: s.how, sub: [s.detail, s.silent ? "almost silent" : coverage(s)].filter(Boolean).join(", ") });
     }
     return out;
   }

@@ -10,7 +10,7 @@ It opens http://localhost:8765. `uv` installs the two dependencies (numpy, sound
 connections from this Mac, and there is no build step: edit a file in `static/` and reload the page.
 
 **Arrangement** plays all parts of one separation stack. Click a name to hear only that part, `S` to combine several,
-`M` to mute, "Split" to open drums, guitar or the remainder into finer parts.
+`M` to mute, "Split" to open drums, several guitars or the remainder into finer parts.
 **Compare versions** lines up every method's version of one instrument; switching keeps your place.
 
 | Input | Does |
@@ -28,6 +28,15 @@ connections from this Mac, and there is no build step: edit a file in `static/` 
 - `data/<track-slug>/stems/` from `music-stem`. Section markers are read from the table in `analysis.md`.
 
 Separated audio is never changed. Waveform caches and your answers (`verdicts.json`) go to `data/_player/`.
+
+- Separate guitarists: `data/_bench/<song>/sw_guitars/guitar_1.flac`, `guitar_2.flac` and so on, described at the top of
+  `library.py`. Reload the page to pick up new files. Songs without that folder show one guitar row.
+
+## Test
+
+```bash
+uv run --no-project --with pytest --with numpy --with soundfile pytest player
+```
 
 ## Files
 

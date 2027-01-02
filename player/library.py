@@ -3,6 +3,9 @@
 Two layouts are understood:
   data/_bench/<song>/<run>/<stem>.flac   the separation benchmark (several stacks per song, some on 40 s excerpts)
   data/<track-slug>/stems/<stem>.wav     output of `music-stem`
+Separate guitarists go in data/_bench/<song>/sw_guitars/: guitar_1.flac, guitar_2.flac, ... plus an optional
+guitar_rest.flac for sound that belongs to no single guitar, and an optional guitars.json with a short description
+per row, e.g. {"guitar_1": "clean, mostly on the left"}. Without that folder a song has one guitar row.
 Nothing here writes to those folders. Derived data goes to data/_player/.
 """
 import json
@@ -28,7 +31,9 @@ PARTS = {
     "drums": ("Drums", "drums"), "kick": ("Kick", "drums"), "snare": ("Snare", "drums"), "toms": ("Toms", "drums"),
     "hh": ("Hi-hat", "drums"), "ride": ("Ride", "drums"), "crash": ("Crash", "drums"),
     "bass": ("Bass", "bass"),
-    "guitar": ("Guitar", "guitar"), "L": ("Guitar, left", "guitar"), "C": ("Guitar, centre", "guitar"), "R": ("Guitar, right", "guitar"),
+    "guitar": ("Guitar", "guitar"), 
+    "L": ("Left side of the guitar track", "guitar"), "R": ("Right side of the guitar track", "guitar"),
+    "C": ("Middle of the guitar track", "guitar"), "guitar_rest": ("Guitar, unassigned", "guitar"),
     "ac_guitar": ("Acoustic guitar", "guitar"), "acoustic_guitar": ("Acoustic guitar", "guitar"),
     "e_guitar": ("Electric guitar", "guitar"), "electric_guitar": ("Electric guitar", "guitar"),
     "lead_electric_guitar": ("Lead guitar", "guitar"), "rhythm_electric_guitar": ("Rhythm guitar", "guitar"),
@@ -44,7 +49,9 @@ ORDER = list(PARTS)
 RUNS = {
     "bsrofo_sw": ("rec", None, "BS-RoFormer SW"),
     "sw_drumsep": ("rec", "drums", "SW drums, then drumsep"),
-    "sw_guitar_pan": ("rec", "guitar", "SW guitar, split by stereo position"),
+    "sw_guitars": ("rec", "guitar", "SW guitar, split by player"),
+    # A stereo side is not a guitarist, so this one is only offered under Compare versions.
+    "sw_guitar_pan": (None, None, "SW guitar, split by stereo position"),
     "bsrofo_sw-other_deformer_s": ("rec", "other", "SW remainder, then DeFormer-S"),
     "bsrofo_sw-guitar_deformer_s": (None, None, "SW guitar, then DeFormer-S"),
     "htdemucs6s": ("htdemucs", None, "HTDemucs 6s"),
@@ -56,7 +63,7 @@ RUNS = {
     "bsrofo_sw-guitar_sam-audio-small": (None, None, "SW guitar, then SAM Audio"),
 }
 STACKS = {  # times are the benchmark's estimates for a 4-minute song on the M2 Pro
-    "rec": ("Recommended", "BS-RoFormer SW plus drum and guitar splits, about 3 min per song. Strings and winds add 11 to 24 min."),
+    "rec": ("Recommended", "BS-RoFormer SW plus a drum kit split, about 3 min per song. Strings and winds add 11 to 24 min."),
     "htdemucs": ("HTDemucs 6s", "6 parts, about 30 s per song"),
     "fission": ("stem-fission", "4 parts, 18 to 29 min per song"),
     "deformer_s": ("DeFormer-S", "up to 12 parts, about 25 min per song"),
@@ -78,8 +85,8 @@ QUESTIONS = [
      "labels": ["Acoustic guitar", "Electric guitar"],
      "start": "dashi/bsrofo_sw-guitar_deformer_s/ac_guitar"},
     {"id": "guitars-pan", "song": "nide", "moment": 0, "families": ["guitar"], "title": "Two electric guitars",
-     "ask": "Do the left and right guitars sound like two complete, separate parts?",
-     "labels": ["Guitar, left", "Guitar, right"], "start": "nide/sw_guitar_pan/L"},
+     "ask": "Does each side of the guitar track hold one guitar's complete part?",
+     "labels": [PARTS["L"][0], PARTS["R"][0]], "start": "nide/sw_guitar_pan/L"},
     {"id": "orchestra", "song": "dingxi", "moment": 0, "families": ["strings", "winds"], "title": "Strings and winds",
      "ask": "Is the orchestra separated well enough to study how it is arranged?",
      "start": "dingxi/bsrofo_sw-other_deformer_s/strings"},
@@ -108,15 +115,20 @@ def _stem(sid, files, gain, frames=None, **extra):
     infos = [sf.info(p) for p, _ in files]
     sr, part = infos[0].samplerate, files[0][0].stem
     placed = [(p, round(t * sr)) for p, t in files]
-    label, family = PARTS.get(part, (part.replace("_", " ").capitalize(), "other"))
-    info = {"id": sid, "part": part, "label": label, "family": family, "gain": gain, "sr": sr,
+    label, family = PARTS.get(part) or (part.replace("_", " ").capitalize(), "guitar" if part.startswith("guitar_") else "other")
+    # Float files can exceed full scale. pcm() sends them at half level, and the browser doubles them back.
+    sent = gain * 2 if infos[0].subtype in ("FLOAT", "DOUBLE") else gain
+    info = {"id": sid, "part": part, "label": label, "family": family, "gain": sent, "detail": "", "sr": sr,
             "frames": frames or infos[0].frames, "stack": None, "parent": None, "how": "",
             "ranges": [[start / sr, (start + i.frames) / sr] for (_, start), i in zip(placed, infos)], **extra}
     return Stem(sid, placed, gain, info)
 
 
 def _order(s):
-    return ORDER.index(s.info["part"]) if s.info["part"] in ORDER else len(ORDER)
+    part = s.info["part"]
+    if re.fullmatch(r"guitar_\d+", part):
+        return ORDER.index("guitar"), int(part[7:])
+    return ORDER.index(part) if part in ORDER else len(ORDER), 0
 
 
 def _bench_song(key):
@@ -136,10 +148,14 @@ def _bench_song(key):
             continue
         for f in (d / name).glob("*.flac"):
             found.setdefault((run, f.stem), []).append((f, start))
+    notes = d / "sw_guitars" / "guitars.json"
+    notes = json.loads(notes.read_text()) if notes.exists() else {}
     stems = []
     for (run, part), files in found.items():
         stack, parent, how = RUNS[run]
         extra = {"stack": stack, "parent": parent, "how": how}
+        if run == "sw_guitars":
+            extra["detail"] = str(notes.get(part, ""))
         label, family = PARTS.get(part, (part, "other"))
         if parent == "other" and family in ("vocals", "drums", "bass", "guitar"):
             extra["label"] = f"{label}, leftover"
@@ -244,12 +260,16 @@ def pcm(stem, start, frames):
     """Interleaved 16-bit stereo. Gain is applied in the browser, so restoring the level can't clip here."""
     start = max(start, 0)
     frames = max(0, min(frames, stem.info["sr"] * 10, stem.info["frames"] - start))
+    scale = stem.gain / stem.info["gain"] * 32767
     out = np.zeros((frames, 2), "int16")
     for path, at in stem.files:
         with sf.SoundFile(path) as f:
             lo, hi = max(start, at), min(start + frames, at + f.frames)
             if lo < hi:
                 f.seek(lo - at)
-                x = f.read(hi - lo, dtype="int16", always_2d=True)[:, :2]
+                if f.subtype in ("FLOAT", "DOUBLE"):  # libsndfile does not scale these to 16 bit by itself
+                    x = np.clip(f.read(hi - lo, dtype="float32", always_2d=True)[:, :2] * scale, -32768, 32767)
+                else:
+                    x = f.read(hi - lo, dtype="int16", always_2d=True)[:, :2]
                 out[lo - start:lo - start + len(x)] = x  # mono is copied to both sides
     return out.tobytes()

@@ -32,6 +32,12 @@ def load_verdicts():
     return json.loads(VERDICTS.read_text()) if VERDICTS.exists() else {}
 
 
+def load_library():
+    global SONGS, STEMS
+    SONGS = library.scan()
+    STEMS = {x.id: x for s in SONGS.values() for x in s.stems + ([s.mix] if s.mix else [])}
+
+
 class Handler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # keep connections open: the player asks for many small slices
 
@@ -76,6 +82,7 @@ class Handler(SimpleHTTPRequestHandler):
             match url.path:
                 case "/api/songs":
                     with LOCK:
+                        load_library()  # so reloading the page picks up new tracks
                         verdicts = load_verdicts()
                     self.reply({"songs": [{"id": s.id, **s.meta} for s in SONGS.values()], "verdicts": verdicts,
                                 "questions": [x for x in library.QUESTIONS if x["song"] in SONGS]})
@@ -118,9 +125,7 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-open", action="store_true", help="don't open the browser")
     args = ap.parse_args()
-    SONGS.update(library.scan())
-    for s in SONGS.values():
-        STEMS.update({x.id: x for x in s.stems + ([s.mix] if s.mix else [])})
+    load_library()
     if not SONGS:
         raise SystemExit("No separated songs found under data/.")
     # Draw waveforms in the background so the first click on each song is quick.
