@@ -66,11 +66,21 @@ function refresh() {
     l.node.querySelector("[data-s]")?.setAttribute("aria-pressed", S.solo.has(l.stem.id));
     l.node.querySelector(".pick").setAttribute("aria-pressed", S.view === "compare" ? on : S.solo.has(l.stem.id));
   }
+  renderCorner();
   engine.setGains(gains());
   draw(); showTransport();
 }
 
+// Top left of the lanes: how many parts there are, or the way back when some are silenced.
+function renderCorner() {
+  const n = players().length;
+  if (S.view === "compare") $("#corner").textContent = `${n} versions, one plays at a time`;
+  else if (S.solo.size || S.mute.size) $("#corner").replaceChildren(el("button", { id: "all", textContent: "Play all parts", title: "Clear every solo and mute (Esc)", onclick: playAll }));
+  else $("#corner").textContent = `${n} parts, all playing`;
+}
+
 // ---- actions ----
+function playAll() { S.solo.clear(); S.mute.clear(); S.original = false; refresh(); }
 // Clicking a name means "let me hear just this"; clicking it again brings everything back.
 function hearOnly(id, keep = false) {
   S.original = false;
@@ -172,8 +182,8 @@ function laneNode(l) {
   if (l.splittable) names.append(el("button", { className: "split", textContent: l.group ? "Merge" : `Split in ${l.kids.length}`, onclick: () => { for (const x of [l.stem, ...l.kids]) { S.solo.delete(x.id); S.mute.delete(x.id); } S.split.has(l.stem.part) ? S.split.delete(l.stem.part) : S.split.add(l.stem.part); render(); } }));
   if (!cmp) {
     if (!l.group) names.append(el("input", { className: "vol", type: "range", min: 0, max: 1.5, step: 0.05, value: S.vol[id] ?? 1, title: "Volume. Double-click to reset.", aria: { label: `${l.name} volume` }, oninput: e => { S.vol[id] = +e.target.value; engine.setGains(gains()); }, ondblclick: e => { e.target.value = S.vol[id] = 1; engine.setGains(gains()); } }));
-    const m = el("button", { className: "ms", textContent: "M", title: "Mute", aria: { label: `Mute ${l.name}` }, onclick: () => flip(S.mute, id) }); m.dataset.m = "";
-    const s = el("button", { className: "ms", textContent: "S", title: "Solo. Solo several to hear them together.", aria: { label: `Solo ${l.name}` }, onclick: () => flip(S.solo, id) }); s.dataset.s = "";
+    const m = el("button", { className: "ms", textContent: "Mute", title: `Silence ${l.name}`, aria: { label: `Mute ${l.name}` }, onclick: () => flip(S.mute, id) }); m.dataset.m = "";
+    const s = el("button", { className: "ms", textContent: "Solo", title: "Play only this part. Click again for all parts. Shift-click to add it to the parts already soloed.", aria: { label: `Solo ${l.name}` }, onclick: e => e.shiftKey ? flip(S.solo, id) : hearOnly(id) }); s.dataset.s = "";
     names.append(m, s);
   }
   const row = el("div", { className: `lane${l.group ? " group" : ""}${l.child ? " child" : ""}` }, names);
@@ -189,7 +199,6 @@ function render() {
   const quiet = scope.filter(s => s.silent).length;
   $("#lanes").replaceChildren(...lanes.map(l => l.box),
     quiet ? el("button", { className: "more", textContent: S.showSilent ? "Hide almost silent parts" : `Show ${quiet} almost silent part${quiet > 1 ? "s" : ""}`, onclick: () => { S.showSilent = !S.showSilent; render(); } }) : "");
-  $("#corner").textContent = S.view === "compare" ? `${players().length} versions` : `${players().length} parts`;
   $("#marks").style.height = `${$("#lanes").offsetHeight + 46}px`;
   renderHead();
   engine.setStems([...players().map(l => l.stem), ...(S.song.mix ? [S.song.mix] : [])]);
@@ -264,7 +273,7 @@ function showTransport() {
   const set = (id, on, can) => { $(id).setAttribute("aria-pressed", on); $(id).disabled = !can; };
   set("#original", S.original, !!S.song.mix); set("#loop", S.loopOn, !!S.loop); set("#zoom", S.zoomed, !!S.loop);
   if (engine.error) hint(engine.error, true);
-  else hint("Space plays, ↑ ↓ switches part, O is the original, drag to loop");
+  else hint("Space plays, ↑ ↓ solos the next part, Esc plays all, O is the original, drag to loop");
 }
 
 // ---- input ----
@@ -279,7 +288,7 @@ $("#speed input").oninput = e => { $("#speed output").textContent = `${(+e.targe
 addEventListener("keydown", e => {
   if (!S.song || e.metaKey || e.ctrlKey || e.altKey || e.target.matches("input:not([type=range]), textarea")) return;
   const t = engine.now() / S.song.sr, slider = e.target.matches("input");
-  const act = { " ": toggles.play, o: toggles.original, l: toggles.loop, z: toggles.zoom, Escape: () => { S.solo.clear(); S.original = false; refresh(); },
+  const act = { " ": toggles.play, o: toggles.original, l: toggles.loop, z: toggles.zoom, Escape: playAll,
     ...(slider ? {} : { ArrowUp: () => step(-1), ArrowDown: () => step(1), ArrowLeft: () => seekTo(Math.max(0, t - 5)), ArrowRight: () => seekTo(t + 5) }) }[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (act) { e.preventDefault(); act(); }
 });

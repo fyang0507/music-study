@@ -9,8 +9,8 @@ uv run player/server.py
 It opens http://localhost:8765. `uv` installs the two dependencies (numpy, soundfile) on first run. It only accepts
 connections from this Mac, and there is no build step: edit a file in `static/` and reload the page.
 
-**Arrangement** plays all parts of one separation stack. Click a name to hear only that part, `S` to combine several,
-`M` to mute, "Split" to open drums, several guitars or the remainder into finer parts.
+**Arrangement** plays all parts of one separation stack. `Solo` plays only that part, and shift-click adds more parts to it.
+`Mute` silences one, "Play all parts" brings everything back, "Split" to open drums, several guitars or the remainder into finer parts.
 **Compare versions** lines up every method's version of one instrument; switching keeps your place.
 
 | Input | Does |
@@ -20,7 +20,7 @@ connections from this Mac, and there is no build step: edit a file in `static/` 
 | ← → | back / forward 5 s |
 | O | switch to the original recording |
 | drag on the timeline | set a loop (L turns it on and off, Z zooms to it) |
-| Esc | clear solo |
+| Esc | play all parts |
 
 ## Where songs come from
 
